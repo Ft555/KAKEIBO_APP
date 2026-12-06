@@ -156,6 +156,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .bk-note{font-size:12px;color:var(--t2);line-height:1.6;margin-bottom:10px}
 .bk-ta{width:100%;height:90px;padding:9px 10px;border:1.5px solid var(--bd);border-radius:9px;background:var(--s2);color:var(--tx);font:11px/1.4 ui-monospace,Menlo,monospace;outline:none;resize:vertical;margin-bottom:8px}
 .bk-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.hfil{margin-bottom:8px}
+.hnote{font-size:12px;color:var(--t2);margin:-2px 2px 10px;line-height:1.5}
+.selall{background:none;border:none;color:var(--acc);font:600 12px/1 inherit;cursor:pointer;padding:4px 2px;margin-bottom:8px}
+.txck{width:22px;height:22px;border:2px solid var(--bd);border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff}
+.txi.sel{outline:2px solid var(--acc);outline-offset:-2px}
+.txi.sel .txck{background:var(--acc);border-color:var(--acc)}
+.mvbar{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:440px;background:var(--sf);border-top:1px solid var(--bd);box-shadow:0 -4px 16px rgba(0,0,0,.12);padding:12px 14px calc(12px + var(--bot));z-index:50;display:none;border-radius:16px 16px 0 0}
+.mvbar.on{display:block}
+.mvhd{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:8px}
+.mvhd button{background:none;border:none;color:var(--t2);font:inherit;font-size:12px;cursor:pointer}
+.mvbar .catgr{margin-bottom:10px}
+#pg-hist.mv-on{padding-bottom:240px}
+body:has(.mvbar.on) .toast{bottom:calc(280px + var(--bot))}
 </style>
 </head>
 <body>
@@ -233,7 +246,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div id="fx-list"></div>
 </div>
 
-<div id="pg-hist" class="pg"><div id="hlist"></div></div>
+<div id="pg-hist" class="pg">
+  <div class="qrow hfil" id="hfil"></div>
+  <div id="hlist"></div>
+</div>
+<div class="mvbar" id="mvbar">
+  <div class="mvhd"><span id="mv-count">0件を選択中</span><button id="mv-clear">選択解除</button></div>
+  <div class="slbl">移動先カテゴリ</div>
+  <div class="catgr" id="mv-catgr"></div>
+  <button class="sbtn" id="mv-go">移動する</button>
+</div>
 <div id="pg-ov" class="pg">
   <div class="ov-filters" id="ov-filters"></div>
   <div id="ov-list"></div>
@@ -317,7 +339,7 @@ document.querySelectorAll('.tab').forEach(b=>{
     b.classList.add('on');document.getElementById('pg-'+b.dataset.tab).classList.add('on');
     const t=b.dataset.tab;
     if(t==='sum'){updLbl();renderSum()}
-    if(t==='hist')renderHist();
+    if(t==='hist')renderHist();else renderMvBar();
     if(t==='fixed')renderFixed();
     if(t==='ov'){initOv();renderOv()}
   });
@@ -701,29 +723,86 @@ function renderFixed(){
   bindEdit(el);
 }
 
+/* ---------- 履歴（「その他」の振り分け） ---------- */
+let hFil='all';          // 'all' | 'expense' | 'income'（それぞれの「その他」）
+let hSel=new Set(),mvCat='';
+function hOther(t){return t.category==='その他'&&(hFil==='income'?t.type==='income':t.type!=='income')}
+function renderHistFilter(all){
+  const ne=all.filter(t=>t.category==='その他'&&t.type!=='income').length;
+  const ni=all.filter(t=>t.category==='その他'&&t.type==='income').length;
+  if(hFil==='income'&&!ni)hFil=ne?'expense':'all';
+  const chips=[['all','全て']];
+  if(ne||hFil==='expense')chips.push(['expense','📦 その他（支出）'+ne+'件']);
+  if(ni)chips.push(['income','📥 その他（収入）'+ni+'件']);
+  const el=document.getElementById('hfil');
+  el.style.display=chips.length>1?'flex':'none';
+  el.innerHTML=chips.map(([v,l])=>'<button class="qbtn'+(v===hFil?' on':'')+'" data-hf="'+v+'">'+l+'</button>').join('');
+  el.querySelectorAll('.qbtn').forEach(b=>b.addEventListener('click',()=>{hFil=b.dataset.hf;hSel.clear();mvCat='';renderHist()}));
+}
+function renderMvBar(){
+  const bar=document.getElementById('mvbar');
+  const on=hFil!=='all'&&hSel.size>0&&document.getElementById('pg-hist').classList.contains('on');
+  bar.classList.toggle('on',on);
+  document.getElementById('pg-hist').classList.toggle('mv-on',on);
+  if(!on)return;
+  document.getElementById('mv-count').textContent=hSel.size+'件を選択中';
+  const cats=(hFil==='income'?IC:EC).filter(x=>x[1]!=='その他');
+  mkCatGrid('mv-catgr',cats,()=>mvCat,c=>{mvCat=c;renderMvBar()});
+  const go=document.getElementById('mv-go');
+  go.textContent=mvCat?'「'+mvCat+'」へ移動する':'移動先を選んでください';
+  go.style.opacity=mvCat?'1':'.5';
+}
+document.getElementById('mv-clear').addEventListener('click',()=>{hSel.clear();mvCat='';renderHist()});
+document.getElementById('mv-go').addEventListener('click',()=>{
+  if(!hSel.size)return;
+  if(!mvCat){toast('移動先カテゴリを選んでください');return}
+  const data=ld('kb',[]);let n=0;
+  data.forEach(t=>{if(hSel.has(t.id)&&hOther(t)){t.category=mvCat;n++}});
+  if(n)sv('kb',data);
+  const to=mvCat;hSel.clear();mvCat='';renderHist();
+  toast(n+'件を「'+to+'」へ移動しました ✓');
+});
 function renderHist(){
-  const data=ld('kb',[]).sort((a,b)=>b.date.localeCompare(a.date));
+  const all=ld('kb',[]);
+  renderHistFilter(all);
+  const sel=hFil!=='all';
+  const data=(sel?all.filter(hOther):all).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  const ids=new Set(data.map(t=>t.id));[...hSel].forEach(id=>{if(!ids.has(id))hSel.delete(id)});
   const el=document.getElementById('hlist');
-  if(!data.length){el.innerHTML='<div class="empty"><div class="ei">📒</div><p>まだ記録がありません</p></div>';return}
+  if(!data.length){
+    el.innerHTML=sel?'<div class="empty"><div class="ei">✨</div><p>「その他」の明細はもうありません</p></div>'
+      :'<div class="empty"><div class="ei">📒</div><p>まだ記録がありません</p></div>';
+    renderMvBar();return;
+  }
   const grp={};data.forEach(t=>{const k=t.date.slice(0,7);if(!grp[k])grp[k]=[];grp[k].push(t)});
-  el.innerHTML=Object.entries(grp).sort((a,b)=>b[0].localeCompare(a[0])).map(([mo,txs])=>{
+  const allOn=sel&&data.every(t=>hSel.has(t.id));
+  el.innerHTML=(sel?'<p class="hnote">移したい明細をタップして選び、下で移動先カテゴリを選んでください。</p>'
+      +'<button class="selall" id="h-selall">'+(allOn?'すべて選択解除':'すべて選択（'+data.length+'件）')+'</button>':'')
+    +Object.entries(grp).sort((a,b)=>b[0].localeCompare(a[0])).map(([mo,txs])=>{
     const[y,m]=mo.split('-');
     return`<div class="hgrp"><div class="hgtitle">${+y}年${+m}月</div>`
       +txs.map(t=>`
-        <div class="txi tap" data-eid="${t.id}">
+        <div class="txi tap${sel&&hSel.has(t.id)?' sel':''}" ${sel?'data-sid':'data-eid'}="${t.id}">
+          ${sel?`<div class="txck">${hSel.has(t.id)?'✓':''}</div>`:''}
           <div class="txicon">${catIcon(t.category)}</div>
           <div class="txinfo"><div class="txcat">${esc(t.category)}</div>${t.memo?`<div class="txmemo">${esc(t.memo)}</div>`:''}</div>
           <div class="txr">
             <div class="txamt ${t.type==='income'?'inc':'exp'}">${t.type==='income'?'+':'－'}${yen(t.amount)}</div>
             <div class="txdate">${fdate(t.date)}</div>
           </div>
-          <button class="del-btn" data-id="${t.id}" aria-label="削除">✕</button>
+          ${sel?'':`<button class="del-btn" data-id="${t.id}" aria-label="削除">✕</button>`}
         </div>`).join('')+'</div>';
   }).join('');
   el.querySelectorAll('.del-btn').forEach(b=>{
     b.addEventListener('click',e=>{e.stopPropagation();sv('kb',ld('kb',[]).filter(t=>t.id!==Number(b.dataset.id)));renderHist();toast('削除しました')});
   });
+  el.querySelectorAll('[data-sid]').forEach(r=>r.addEventListener('click',()=>{
+    const id=Number(r.dataset.sid);hSel.has(id)?hSel.delete(id):hSel.add(id);renderHist();
+  }));
+  const sa=document.getElementById('h-selall');
+  if(sa)sa.addEventListener('click',()=>{if(allOn)hSel.clear();else data.forEach(t=>hSel.add(t.id));renderHist()});
   bindEdit(el);
+  renderMvBar();
 }
 
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2200)}
