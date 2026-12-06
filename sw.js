@@ -1,7 +1,7 @@
 // オフライン用 Service Worker：一度開けば以降はネット無しで起動できる
-// アプリを更新したら CACHE のバージョンを上げる（例: kakeibo-v4）
-const CACHE = 'kakeibo-v4';
-const FILES = ['./', './index.html', './manifest.json', './icon.svg'];
+// アプリを更新したら CACHE のバージョンを上げる（例: kakeibo-v5）
+const CACHE = 'kakeibo-v5';
+const FILES = ['./', './index.html', './manifest.json', './icon.svg', './migrate.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
