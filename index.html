@@ -193,6 +193,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .pchip.on{border-color:var(--acc);background:var(--acc);color:#fff}
 .note{font-size:11px;color:var(--t2);line-height:1.5;margin-top:6px}
 .ed-sub{font-size:11px;font-weight:600;color:var(--t2);margin:2px 0 6px}
+.cardpick{flex-basis:100%;display:flex;gap:5px;flex-wrap:wrap;padding:6px 0 0 10px;border-left:2px solid var(--acc);margin-top:2px}
+.cardpick .paybtn{font-size:11px;padding:5px 9px}
+.cardpick .paybtn small{opacity:.7;margin-left:3px}
+.cdrow{display:flex;align-items:center;gap:9px;padding:9px 4px;border-bottom:1px solid var(--bd);cursor:pointer}
+.cdrow:last-child{border-bottom:none}
+.cdrow .cdn{flex:1;font-size:14px;font-weight:600}
+.cdrow .cdn small{display:block;font-size:11px;font-weight:400;color:var(--t2)}
 .btn-move{background:none;border:1.5px solid var(--bd);color:var(--t2);border-radius:11px;padding:10px;font:600 13px/1 inherit;cursor:pointer;width:100%;margin-top:8px}
 .btn-move.armed{border-color:var(--acc);color:var(--acc)}
 </style>
@@ -203,6 +210,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <h1>💰 家計簿</h1>
   <div>
     <button class="icon-btn" id="backup-btn" aria-label="バックアップ">💾</button>
+    <button class="icon-btn" id="cards-btn" aria-label="カード登録">💳</button>
     <button class="icon-btn" id="budget-btn" aria-label="予算設定">⚙️</button>
   </div>
 </div>
@@ -344,6 +352,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   </div>
 </div>
 
+<div class="modal-bg" id="cd-bg">
+  <div class="modal">
+    <div class="modal-hdr"><h2>カード登録</h2><button id="cd-close" aria-label="閉じる">×</button></div>
+    <div id="cd-list"></div>
+    <div class="ed-sub" id="cd-form-title" style="margin-top:12px">カードを追加</div>
+    <input type="text" class="fi" id="cd-name" placeholder="名前（例: 楽天カード）" maxlength="30">
+    <div class="payrow" id="cd-brands"></div>
+    <div class="fgrid" style="align-items:center">
+      <select class="fsel fi" id="cd-close-day" style="margin:0"></select>
+      <div style="font-size:12px;color:var(--t2)">締め日（請求の区切り）</div>
+    </div>
+    <div class="ed-btns">
+      <button class="sbtn-sm sbtn-sub" id="cd-cancel">クリア</button>
+      <button class="sbtn-sm" id="cd-save">追加する</button>
+    </div>
+    <p class="note">支払い方法で「カード」を選ぶと、ここで登録したカードから選べます。カードを削除しても記録は消えず、「カード未指定」として集計されます。</p>
+  </div>
+</div>
+
 <div class="modal-bg" id="bk-bg">
   <div class="modal">
     <div class="modal-hdr"><h2>バックアップ</h2><button id="bk-close" aria-label="閉じる">×</button></div>
@@ -378,22 +405,37 @@ const K=KakeiboCalc;
 const PAYS=K.PAYS,PAYL=K.PAY_LABEL;
 function curYM(){return`${vm.getFullYear()}-${String(vm.getMonth()+1).padStart(2,'0')}`}
 /* 支払い方法のボタン列。opts.none=true なら「指定なし」を出す */
+/* opts.card={get,set} を渡すと、「カード」選択時に登録カードの列を出す */
 function mkPayRow(id,getSel,onSel,opts={}){
   const el=document.getElementById(id);const sel=getSel();
   const list=opts.none?[['','指定なし'],...PAYS.map(p=>[p,PAYL[p]])]:PAYS.map(p=>[p,PAYL[p]]);
-  el.innerHTML=list.map(([p,l])=>`<button type="button" class="paybtn${sel===p?' on':''}" data-p="${p}">${l}</button>`).join('');
-  el.querySelectorAll('.paybtn').forEach(b=>b.addEventListener('click',()=>{onSel(b.dataset.p);mkPayRow(id,getSel,onSel,opts)}));
+  let h=list.map(([p,l])=>`<button type="button" class="paybtn${sel===p?' on':''}" data-p="${p}">${l}</button>`).join('');
+  const cards=getCards();
+  if(opts.card&&sel==='card'&&cards.length){
+    const cs=opts.card.get();
+    h+='<div class="cardpick">'+cards.map(c=>`<button type="button" class="paybtn${cs===c.id?' on':''}" data-c="${c.id}">💳 ${esc(c.name)}<small>${esc(c.brand)}</small></button>`).join('')
+      +`<button type="button" class="paybtn${!cards.some(c=>c.id===cs)?' on':''}" data-c="0">未指定</button></div>`;
+  }
+  el.innerHTML=h;
+  const re=()=>mkPayRow(id,getSel,onSel,opts);
+  el.querySelectorAll('.paybtn[data-p]').forEach(b=>b.addEventListener('click',()=>{onSel(b.dataset.p);re()}));
+  el.querySelectorAll('.paybtn[data-c]').forEach(b=>b.addEventListener('click',()=>{opts.card.set(Number(b.dataset.c)||null);re()}));
 }
+/* ---------- カード（kb_cards） ---------- */
+function getCards(){const a=ld('kb_cards',[]);return Array.isArray(a)?a.map(K.normCard).filter(c=>c.id):[]}
+function cardById(id){return id?getCards().find(c=>c.id===id):null}
+const closeLbl=d=>d?`${d}日締め`:'月末締め';
 /* 明細のタグ（ポイント・按分・カード） */
 function txTags(t){
   const n=K.normTx(t);if(t.type==='income')return'';
   return(n.point?`<span class="tag pt">PT ${yen(n.point)}</span>`:'')
     +(n.spread>1?`<span class="tag sp">${n.spread}ヶ月按分</span>`:'')
-    +(n.pay==='card'?'<span class="tag card">カード</span>':n.pay!=='other'&&n.pay!=='point'?`<span class="tag">${PAYL[n.pay]}</span>`:'');
+    +(n.pay==='card'?`<span class="tag card">${esc((cardById(n.card)||{}).name||'カード')}</span>`:n.pay!=='other'&&n.pay!=='point'?`<span class="tag">${PAYL[n.pay]}</span>`:'');
 }
 function fxSub(f){
   const n=K.normFixed(f);
-  return esc(n.category)+'・'+(n.cycle==='yearly'?`毎年${n.billingMonth||'?'}月`:'毎月')+'・'+PAYL[n.pay];
+  const c=n.pay==='card'&&cardById(n.card);
+  return esc(n.category)+'・'+(n.cycle==='yearly'?`毎年${n.billingMonth||'?'}月`:'毎月')+'・'+(c?'💳 '+esc(c.name):PAYL[n.pay]);
 }
 function monthOpts(sel){return Array.from({length:12},(_,i)=>`<option value="${i+1}"${sel===i+1?' selected':''}>${i+1}月</option>`).join('')}
 
@@ -409,6 +451,7 @@ function monthOpts(sel){return Array.from({length:12},(_,i)=>`<option value="${i
 })();
 
 let ctype='expense',selcat='',qtype='expense',qselcat='',fxselcat='';
+let ccard=Number(localStorage.getItem('kb_lastcard'))||null,qcard=null,fxcard=null,edCard=null,cfCard=null;
 let cpay=localStorage.getItem('kb_lastpay')||'other',ptAll=false,payBeforePt='other',qpay='',fxpay='card',fxcycle='monthly';
 let viewMode=localStorage.getItem('kb_view')==='cf'?'cf':'budget';
 let vm=new Date();vm=new Date(vm.getFullYear(),vm.getMonth(),1);
@@ -449,7 +492,7 @@ function renderFxCats(){mkCatGrid('fxcatgr',EC,()=>fxselcat,c=>{fxselcat=c;rende
 document.getElementById('datein').value=today();
 
 /* ---------- 支出の追加項目（支払い方法・ポイント・按分） ---------- */
-function renderPay(){mkPayRow('payrow',()=>cpay,p=>{cpay=p;if(p!=='point'&&ptAll)setPtAll(false,true)})}
+function renderPay(){mkPayRow('payrow',()=>cpay,p=>{cpay=p;if(p!=='point'&&ptAll)setPtAll(false,true)},{card:{get:()=>ccard,set:v=>ccard=v}})}
 function updExpExtra(){document.getElementById('exp-extra').style.display=ctype==='expense'?'block':'none'}
 function setPtAll(on,keepPay){
   ptAll=on;const pt=document.getElementById('ptinput');
@@ -487,6 +530,7 @@ document.getElementById('add-btn').addEventListener('click',()=>{
     if(sp>1)rec.spread=sp;
     rec.pay=cpay;
     if(cpay!=='point')localStorage.setItem('kb_lastpay',cpay);
+    if(cpay==='card'&&cardById(ccard)){rec.card=ccard;localStorage.setItem('kb_lastcard',ccard)}
   }
   const data=ld('kb');data.push(rec);sv('kb',data);
   document.getElementById('ainput').value='';document.getElementById('memo').value='';document.getElementById('datein').value=today();
@@ -508,14 +552,14 @@ function renderQuick(){
   });
   document.getElementById('qadd-btn').addEventListener('click',()=>{
     const f=document.getElementById('qform');const show=f.style.display!=='block';
-    f.style.display=show?'block':'none';if(show){renderQCats();mkPayRow('qpayrow',()=>qpay,p=>qpay=p,{none:true})}
+    f.style.display=show?'block':'none';if(show){renderQCats();mkPayRow('qpayrow',()=>qpay,p=>qpay=p,{none:true,card:{get:()=>qcard,set:v=>qcard=v}})}
   });
 }
 
 function quickAdd(id){
   const q=ld('kb_q',[]).find(x=>x.id===id);if(!q)return;
   const rec={id:Date.now(),type:q.type,amount:q.amount,category:q.category,memo:q.label,date:today()};
-  if(q.type!=='income'&&PAYS.includes(q.pay))rec.pay=q.pay;
+  if(q.type!=='income'&&PAYS.includes(q.pay)){rec.pay=q.pay;if(q.pay==='card'&&cardById(q.card))rec.card=q.card}
   const data=ld('kb');data.push(rec);sv('kb',data);
   toast(`${q.label} ${yen(q.amount)} ✓`);
 }
@@ -525,8 +569,8 @@ document.getElementById('save-quick').addEventListener('click',()=>{
   const amt=parseInt(document.getElementById('q-amt').value)||0;
   if(!label||!amt){toast('名前と金額を入力してください');return}
   if(!qselcat){toast('カテゴリを選んでください');return}
-  const nq={id:Date.now(),label,amount:amt,category:qselcat,type:qtype};if(qpay&&qtype==='expense')nq.pay=qpay;
-  const qs=ld('kb_q',[]);qs.push(nq);sv('kb_q',qs);qpay='';
+  const nq={id:Date.now(),label,amount:amt,category:qselcat,type:qtype};if(qpay&&qtype==='expense'){nq.pay=qpay;if(qpay==='card'&&cardById(qcard))nq.card=qcard}
+  const qs=ld('kb_q',[]);qs.push(nq);sv('kb_q',qs);qpay='';qcard=null;
   document.getElementById('q-label').value='';document.getElementById('q-amt').value='';
   qselcat='';qtype='expense';
   document.querySelectorAll('#qtyrow .tybtn').forEach((b,i)=>b.classList.toggle('on',i===0));
@@ -556,6 +600,45 @@ document.getElementById('save-budget').addEventListener('click',()=>{
   toast('予算を保存しました ✓');
 });
 
+
+/* ---------- カード登録 ---------- */
+let cdEditId=0,cdBrand='VISA',cdDelArmed=0;
+function renderCardModal(){
+  const cards=getCards();
+  document.getElementById('cd-list').innerHTML=cards.length?cards.map(c=>`<div class="cdrow" data-cd="${c.id}"><span style="font-size:20px">💳</span>
+      <div class="cdn">${esc(c.name)}<small>${esc(c.brand)}・${closeLbl(c.closeDay)}</small></div>
+      <button class="del-btn" data-cdel="${c.id}" aria-label="削除" style="${cdDelArmed===c.id?'opacity:1;color:var(--exp)':''}">${cdDelArmed===c.id?'削除する':'✕'}</button></div>`).join('')
+    :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:10px">まだカードがありません</div>';
+  document.getElementById('cd-brands').innerHTML=K.BRANDS.map(b=>`<button type="button" class="paybtn${b===cdBrand?' on':''}" data-b="${b}">${b}</button>`).join('');
+  document.getElementById('cd-brands').querySelectorAll('.paybtn').forEach(b=>b.addEventListener('click',()=>{cdBrand=b.dataset.b;renderCardModal()}));
+  document.getElementById('cd-form-title').textContent=cdEditId?'カードを編集':'カードを追加';
+  document.getElementById('cd-save').textContent=cdEditId?'保存する':'追加する';
+  document.querySelectorAll('#cd-list [data-cd]').forEach(r=>r.addEventListener('click',()=>{
+    const c=cardById(Number(r.dataset.cd));if(!c)return;
+    cdEditId=c.id;cdBrand=c.brand;document.getElementById('cd-name').value=c.name;document.getElementById('cd-close-day').value=c.closeDay;cdDelArmed=0;renderCardModal();
+  }));
+  document.querySelectorAll('#cd-list [data-cdel]').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();const id=Number(b.dataset.cdel);
+    if(cdDelArmed!==id){cdDelArmed=id;renderCardModal();return}
+    sv('kb_cards',ld('kb_cards',[]).filter(c=>Number(c.id)!==id));cdDelArmed=0;if(cdEditId===id)cdClear();renderCardModal();toast('削除しました');
+  }));
+}
+function cdClear(){cdEditId=0;cdBrand='VISA';document.getElementById('cd-name').value='';document.getElementById('cd-close-day').value='0'}
+document.getElementById('cd-close-day').innerHTML='<option value="0">月末締め</option>'+Array.from({length:30},(_,i)=>`<option value="${i+1}">${i+1}日締め</option>`).join('');
+document.getElementById('cards-btn').addEventListener('click',()=>{cdClear();cdDelArmed=0;renderCardModal();document.getElementById('cd-bg').classList.add('on')});
+function closeCards(){document.getElementById('cd-bg').classList.remove('on');renderPay();refreshView()}
+document.getElementById('cd-close').addEventListener('click',closeCards);
+document.getElementById('cd-bg').addEventListener('click',e=>{if(e.target.id==='cd-bg')closeCards()});
+document.getElementById('cd-cancel').addEventListener('click',()=>{cdClear();renderCardModal()});
+document.getElementById('cd-save').addEventListener('click',()=>{
+  const name=document.getElementById('cd-name').value.trim();
+  if(!name){toast('カードの名前を入力してください');return}
+  const closeDay=Number(document.getElementById('cd-close-day').value)||0;
+  const list=ld('kb_cards',[]);
+  if(cdEditId){const c=list.find(x=>Number(x.id)===cdEditId);if(c)Object.assign(c,{name,brand:cdBrand,closeDay})}
+  else list.push({id:Date.now(),name,brand:cdBrand,closeDay});
+  sv('kb_cards',list);toast(cdEditId?'保存しました ✓':'追加しました ✓');cdClear();renderCardModal();
+});
 
 /* ---------- 日ごとの明細 ---------- */
 const WD=['日','月','火','水','木','金','土'];
@@ -591,7 +674,7 @@ function bindEdit(root){
 
 /* ---------- 編集 ---------- */
 let edMode='tx',edId=0,edType='expense',edCat='',edArmed=false,edPay='other',edMoveArmed=false;
-function renderEdPay(){mkPayRow('ed-payrow',()=>edPay,p=>edPay=p)}
+function renderEdPay(){mkPayRow('ed-payrow',()=>edPay,p=>edPay=p,{card:{get:()=>edCard,set:v=>edCard=v}})}
 function updEdExtra(){
   const tx=edMode==='tx';
   document.getElementById('ed-txextra').style.display=tx&&edType==='expense'?'block':'none';
@@ -621,12 +704,12 @@ function openEdit(mode,id){
   document.getElementById('ed-memo').value=mode==='fx'?it.name:(it.memo||'');
   edMoveArmed=false;const mv=document.getElementById('ed-tofx');mv.classList.remove('armed');mv.textContent='固定費（毎月・年払い）に移す';
   if(mode==='tx'){
-    const n=K.normTx(it);edPay=n.pay;
+    const n=K.normTx(it);edPay=n.pay;edCard=n.card;
     document.getElementById('ed-point').value=n.point||'';
     document.getElementById('ed-spread').value=n.spread>1?n.spread:'';
     document.getElementById('ed-date').value=it.date;setEdType(it.type);
   }else{
-    const n=K.normFixed(it);edPay=n.pay;
+    const n=K.normFixed(it);edPay=n.pay;edCard=n.card;
     document.getElementById('ed-cycle').value=n.cycle;
     document.getElementById('ed-bmonth').innerHTML=monthOpts(n.billingMonth||new Date().getMonth()+1);
     setEdType('expense');
@@ -649,7 +732,7 @@ document.getElementById('ed-save').addEventListener('click',()=>{
     if(!memo){toast('名称を入力してください');return}
     it.name=memo;it.cycle=document.getElementById('ed-cycle').value;
     it.billingMonth=it.cycle==='yearly'?Number(document.getElementById('ed-bmonth').value):null;
-    it.pay=edPay;
+    it.pay=edPay;if(edPay==='card'&&cardById(edCard))it.card=edCard;else delete it.card;
   }else{
     if(!date){toast('日付を入力してください');return}
     it.type=edType;it.memo=memo;it.date=date;
@@ -657,9 +740,9 @@ document.getElementById('ed-save').addEventListener('click',()=>{
       const pt=Math.max(0,parseInt(document.getElementById('ed-point').value)||0);
       if(pt>amt){toast('ポイントが金額を超えています');return}
       const sp=Math.max(1,parseInt(document.getElementById('ed-spread').value)||1);
-      it.point=pt;it.spread=sp;it.pay=edPay;
+      it.point=pt;it.spread=sp;it.pay=edPay;if(edPay==='card'&&cardById(edCard))it.card=edCard;else delete it.card;
       if(!pt)delete it.point;if(sp===1)delete it.spread;
-    }else{delete it.point;delete it.spread;delete it.pay}
+    }else{delete it.point;delete it.spread;delete it.pay;delete it.card}
   }
   it.amount=amt;it.category=edCat;
   sv(key,list);closeEdit();refreshView();toast('保存しました ✓');
@@ -670,7 +753,7 @@ document.getElementById('ed-tofx').addEventListener('click',()=>{
   if(!edMoveArmed){edMoveArmed=true;b.classList.add('armed');b.textContent='もう一度押すと移動（この記録は履歴から消えます）';return}
   const it=ld('kb',[]).find(x=>x.id===edId);if(!it){closeEdit();return}
   const n=K.normTx(it);
-  const fx=ld('kb_f',[]);const nf={id:Date.now(),name:(it.memo||it.category).slice(0,40),amount:n.amount,category:it.category,cycle:'monthly',billingMonth:Number(it.date.slice(5,7)),pay:n.pay==='other'?'card':n.pay};
+  const fx=ld('kb_f',[]);const nf={id:Date.now(),name:(it.memo||it.category).slice(0,40),amount:n.amount,category:it.category,cycle:'monthly',billingMonth:Number(it.date.slice(5,7)),pay:n.pay==='other'?'card':n.pay};if(n.card)nf.card=n.card;
   fx.push(nf);sv('kb_f',fx);sv('kb',ld('kb',[]).filter(x=>x.id!==edId));
   refreshView();toast('固定費に移しました。周期を確認してください');
   openEdit('fx',nf.id);
@@ -711,7 +794,7 @@ function renderMemoSug(){
     document.getElementById('memo').value=e.memo;
     const ai=document.getElementById('ainput');
     if(!ai.value)ai.value=e.last.amount;
-    if(!selcat){setMainType(e.last.type);selcat=e.last.category;renderMainCats();updExpExtra();if(e.last.pay&&e.last.pay!=='point'&&!ptAll){cpay=e.last.pay;renderPay()}}
+    if(!selcat){setMainType(e.last.type);selcat=e.last.category;renderMainCats();updExpExtra();if(e.last.pay&&e.last.pay!=='point'&&!ptAll){cpay=e.last.pay;if(cardById(e.last.card))ccard=e.last.card;renderPay()}}
     renderMemoSug();
   }));
 }
@@ -725,7 +808,7 @@ function renderMemoSug(){
 const BK_FORMAT='kakeibo-backup';
 function buildBackup(){
   return JSON.stringify({format:BK_FORMAT,version:2,exportedAt:new Date().toISOString(),
-    data:{kb:ld('kb',[]),kb_q:ld('kb_q',[]),kb_f:ld('kb_f',[]),kb_b:ld('kb_b',{})}},null,1);
+    data:{kb:ld('kb',[]),kb_q:ld('kb_q',[]),kb_f:ld('kb_f',[]),kb_b:ld('kb_b',{}),kb_cards:ld('kb_cards',[])}},null,1);
 }
 const CATNAMES=new Set(ALL.map(x=>x[1]));
 function cleanTx(t){
@@ -736,8 +819,8 @@ function cleanTx(t){
   if(!CATNAMES.has(t.category))return null;
   const o={id:Number(t.id)||Date.now()+Math.random(),type:t.type,amount,category:t.category,memo:String(t.memo||'').slice(0,100),date:String(t.date)};
   if(t.type==='expense'){ // v2 の項目。無ければ付けない（v1 のまま）
-    const n=K.normTx(Object.assign({},o,{point:t.point,spread:t.spread,pay:t.pay}));
-    if(n.point)o.point=n.point;if(n.spread>1)o.spread=n.spread;if(t.pay!==undefined)o.pay=n.pay;
+    const n=K.normTx(Object.assign({},o,{point:t.point,spread:t.spread,pay:t.pay,card:t.card}));
+    if(n.point)o.point=n.point;if(n.spread>1)o.spread=n.spread;if(t.pay!==undefined)o.pay=n.pay;if(n.card)o.card=n.card;
   }
   return o;
 }
@@ -747,6 +830,7 @@ function cleanQuick(q){
   if(!(amount>0)||!q.label||!CATNAMES.has(q.category))return null;
   const o={id:Number(q.id)||Date.now()+Math.random(),label:String(q.label).slice(0,40),amount,category:q.category,type:q.type==='income'?'income':'expense'};
   if(PAYS.includes(q.pay))o.pay=q.pay;
+  if(q.pay==='card'&&Number(q.card))o.card=Number(q.card);
   return o;
 }
 function cleanFixed(f){
@@ -758,7 +842,13 @@ function cleanFixed(f){
   if(f.cycle!==undefined)o.cycle=n.cycle;
   if(n.cycle==='yearly')o.billingMonth=n.billingMonth||1;else if(f.billingMonth!==undefined)o.billingMonth=null;
   if(f.pay!==undefined)o.pay=n.pay;
+  if(n.card)o.card=n.card;
   return o;
+}
+function cleanCard(c){
+  if(!c||typeof c!=='object'||!c.name)return null;
+  const n=K.normCard(c);if(!n.id)n.id=Date.now()+Math.random();
+  return n.name?n:null;
 }
 function mergeById(cur,incoming,clean){
   const map=new Map(cur.map(x=>[x.id,x]));let added=0,skipped=0;
@@ -777,6 +867,7 @@ function importBackup(text){
   const a=mergeById(ld('kb',[]),d.kb,cleanTx);
   const b=mergeById(ld('kb_q',[]),d.kb_q,cleanQuick);
   const c=mergeById(ld('kb_f',[]),d.kb_f,cleanFixed);
+  if(Array.isArray(d.kb_cards))sv('kb_cards',mergeById(ld('kb_cards',[]),d.kb_cards,cleanCard).list);
   sv('kb',a.list);sv('kb_q',b.list);sv('kb_f',c.list);
   if(d.kb_b&&typeof d.kb_b==='object'&&K.hasBudget(d.kb_b)){ // {} は未設定扱い。v1(フラット)/v2(monthly)どちらも可
     const cur=K.normBudget(ld('kb_b',{})),inc=K.normBudget(d.kb_b);
@@ -878,13 +969,31 @@ function renderSum(){
     const rows=[...v.txs.filter(t=>t.pay===cfPay).map(t=>({d:t.date,name:t.memo||t.category,cat:t.category,amt:t.amount-t.point,t})),
       ...v.fixed.filter(f=>f.pay===cfPay).map(f=>({d:ym+'-00',name:f.name,cat:f.category,amt:f.cf,f}))].sort((a,b)=>b.d.localeCompare(a.d));
     extra.innerHTML=`<div class="card"><div class="slbl" style="margin-bottom:8px">支払い方法ごと（${vm.getMonth()+1}月の利用分）</div>
-      <div class="paychips">${pays.map(p=>`<button class="pchip${p===cfPay?' on':''}" data-p="${p}">${PAYL[p]}${p==='card'?'（翌月請求）':''}<b>${yen(v.byPay[p])}</b></button>`).join('')}</div>
+      <div class="paychips">${pays.map(p=>`<button class="pchip${p===cfPay?' on':''}" data-p="${p}">${PAYL[p]}${p==='card'?(getCards().length?'（今月利用）':'（翌月請求）'):''}<b>${yen(v.byPay[p])}</b></button>`).join('')}</div>
       ${rows.length?rows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?+r.d.slice(8):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
         <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t?txTags(r.t):r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
         <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
         :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この支払い方法の利用はありません</div>'}
       <div class="note">利用日（決済日）の月で集計しています。ポイント充当分は除いた額です。</div></div>`;
     extra.querySelectorAll('.pchip').forEach(b=>b.addEventListener('click',()=>{cfPay=b.dataset.p;renderSum()}));
+    // カードごとの請求（締め日ベース）
+    const cards=getCards();
+    if(cards.length){
+      const st=K.cardStatements(kb,kbf,cards,ym);
+      if(!st.some(x=>(x.card?x.card.id:0)===cfCard))cfCard=st[0].card?st[0].card.id:0;
+      const cur=st.find(x=>(x.card?x.card.id:0)===cfCard);
+      const fd=d=>+d.slice(5,7)+'/'+ +d.slice(8);
+      const srows=[...cur.txs.map(t=>({d:t.date,name:t.memo||t.category,cat:t.category,amt:t.out,t})),...cur.fixed.map(f=>({d:'0',name:f.name,cat:f.category,amt:f.cf,f}))].sort((a,b)=>b.d.localeCompare(a.d));
+      extra.innerHTML+=`<div class="card"><div class="slbl" style="margin-bottom:8px">カードごとの請求（${vm.getMonth()+1}月締め）</div>
+        <div class="paychips">${st.map(x=>{const id=x.card?x.card.id:0;return`<button class="pchip${id===cfCard?' on':''}" data-cc="${id}">${x.card?'💳 '+esc(x.card.name):'カード未指定'}<b>${yen(x.total)}</b></button>`}).join('')}</div>
+        <div class="note" style="margin:0 0 6px">${cur.card?`${esc(cur.card.brand)}・${closeLbl(cur.card.closeDay)}　`:''}利用期間 ${fd(cur.from)}〜${fd(cur.to)}${cur.card?'':'（未指定のカード払いは利用月で集計）'}</div>
+        ${srows.length?srows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?fd(r.d):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
+          <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t&&r.t.point?`<span class="tag pt">PT ${yen(r.t.point)}</span>`:''}${r.f&&r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
+          <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
+          :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この期間の利用はありません</div>'}</div>`;
+      extra.querySelectorAll('.pchip[data-cc]').forEach(b=>b.addEventListener('click',()=>{cfCard=Number(b.dataset.cc);renderSum()}));
+      extra.querySelectorAll('.pchip[data-p]').forEach(b=>b.addEventListener('click',()=>{cfPay=b.dataset.p;renderSum()}));
+    }
     bindEdit(extra);
     const bycat={};v.txs.forEach(t=>{bycat[t.category]=(bycat[t.category]||0)+t.amount-t.point});v.fixed.forEach(f=>{bycat[f.category]=(bycat[f.category]||0)+f.cf});
     Object.keys(bycat).forEach(c=>{if(!bycat[c])delete bycat[c]});
@@ -930,7 +1039,7 @@ function renderFxForm(){
   document.querySelectorAll('#fxcyrow .tybtn').forEach(b=>b.classList.toggle('on',b.dataset.t===fxcycle));
   const ms=document.getElementById('fx-month');ms.style.display=fxcycle==='yearly'?'block':'none';
   if(!ms.innerHTML)ms.innerHTML=monthOpts(new Date().getMonth()+1).replace(/>(\d+)月</g,'>請求月：$1月<');
-  mkPayRow('fxpayrow',()=>fxpay,p=>fxpay=p);
+  mkPayRow('fxpayrow',()=>fxpay,p=>fxpay=p,{card:{get:()=>fxcard,set:v=>fxcard=v}});
 }
 document.querySelectorAll('#fxcyrow .tybtn').forEach(b=>b.addEventListener('click',()=>{fxcycle=b.dataset.t;renderFxForm()}));
 document.getElementById('save-fx').addEventListener('click',()=>{
@@ -939,8 +1048,10 @@ document.getElementById('save-fx').addEventListener('click',()=>{
   if(!name||!amt){toast('名称と金額を入力してください');return}
   if(!fxselcat){toast('カテゴリを選んでください');return}
   const fx=ld('kb_f',[]);fx.push({id:Date.now(),name,amount:amt,category:fxselcat,cycle:fxcycle,
-    billingMonth:fxcycle==='yearly'?Number(document.getElementById('fx-month').value):null,pay:fxpay});sv('kb_f',fx);
-  document.getElementById('fx-name').value='';document.getElementById('fx-amt').value='';fxcycle='monthly';fxpay='card';
+    billingMonth:fxcycle==='yearly'?Number(document.getElementById('fx-month').value):null,pay:fxpay});
+  if(fxpay==='card'&&cardById(fxcard))fx[fx.length-1].card=fxcard;
+  sv('kb_f',fx);
+  document.getElementById('fx-name').value='';document.getElementById('fx-amt').value='';fxcycle='monthly';fxpay='card';fxcard=null;
   fxselcat='';renderFxCats();document.getElementById('fx-form').style.display='none';
   renderFixed();toast('追加しました ✓');
 });

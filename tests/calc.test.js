@@ -107,3 +107,47 @@ test('予算が空 {} でもエラーにならない', () => {
   assert.equal(v.normalBudget, 0);
   assert.equal(v.savingsGap, null);
 });
+
+/* ---------- カード ---------- */
+test('カードの締め日期間', () => {
+  assert.deepEqual(C.cardPeriod(0, '2026-12'), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(C.cardPeriod(15, '2026-12'), { from: '2026-11-16', to: '2026-12-15' });
+  assert.deepEqual(C.cardPeriod(31, '2026-02'), { from: '2026-02-01', to: '2026-02-28' });
+  // 30日締めで前月が2月（28日まで）なら 3/1 から
+  assert.deepEqual(C.cardPeriod(30, '2026-03'), { from: '2026-03-01', to: '2026-03-30' });
+  assert.deepEqual(C.cardPeriod(30, '2026-02'), { from: '2026-01-31', to: '2026-02-28' });
+});
+
+test('カード ID は pay が card のときだけ有効。古い記録は null', () => {
+  assert.equal(C.normTx(tx({ amount: 1, pay: 'card', card: 5 })).card, 5);
+  assert.equal(C.normTx(tx({ amount: 1, pay: 'cash', card: 5 })).card, null);
+  assert.equal(C.normTx(tx({ amount: 1, pay: 'card' })).card, null);
+  assert.equal(C.normFixed({ amount: 1 }).card, null);
+  assert.deepEqual(C.normCard({ id: 1, name: '楽天', brand: 'XYZ', closeDay: 40 }), { id: 1, name: '楽天', brand: 'その他', closeDay: 0 });
+});
+
+test('カードごとの請求：締め日期間で集計し、未指定は利用月で別枠', () => {
+  const cards = [{ id: 1, name: 'A', brand: 'VISA', closeDay: 15 }, { id: 2, name: 'B', brand: 'JCB', closeDay: 0 }];
+  const kb = [
+    tx({ amount: 1000, pay: 'card', card: 1, date: '2026-11-20' }),
+    tx({ amount: 2000, point: 500, pay: 'card', card: 1, date: '2026-12-15' }),
+    tx({ amount: 4000, pay: 'card', card: 1, date: '2026-12-16' }), // 次の請求
+    tx({ amount: 3000, pay: 'card', card: 2, date: '2026-12-01' }),
+    tx({ amount: 700, pay: 'card', date: '2026-12-10' }), // カード未指定
+    tx({ amount: 900, pay: 'card', card: 99, date: '2026-12-11' }), // 削除済みカード
+    tx({ amount: 5000, pay: 'cash', date: '2026-12-11' }),
+  ];
+  const kbf = [{ id: 10, name: 'Y', amount: 12000, category: '自己投資費', cycle: 'yearly', billingMonth: 12, pay: 'card', card: 2 },
+    { id: 11, name: 'M', amount: 300, category: '通信費' }];
+  const st = C.cardStatements(kb, kbf, cards, '2026-12');
+  assert.deepEqual(st.map(s => [s.card && s.card.id, s.from, s.to, s.total]), [
+    [1, '2026-11-16', '2026-12-15', 1000 + 1500],
+    [2, '2026-12-01', '2026-12-31', 3000 + 12000],
+    [null, '2026-12-01', '2026-12-31', 700 + 900 + 300],
+  ]);
+});
+
+test('カード未登録なら未指定の1枠だけ（従来どおり利用月）', () => {
+  const st = C.cardStatements([tx({ amount: 100, pay: 'card' })], [], [], '2026-12');
+  assert.equal(st.length, 1); assert.equal(st[0].total, 100);
+});
