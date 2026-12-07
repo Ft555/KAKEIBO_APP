@@ -1,0 +1,157 @@
+/* 集計ロジック（v2: 年払い・まとめ払い・ポイント対応）
+ * ブラウザでは index.html から <script src="calc.js"> で読み込み、window.KakeiboCalc として使う。
+ * Node のテストからは require('./calc.js') で読み込む。
+ *
+ * 2つのビュー
+ *  - CF（請求・実払い）: 実際にお金が出た額。ポイント充当分は除き、年払い固定費は請求月にだけ全額
+ *  - 予算ペース: 普段の生活費と年間特別費プール、按分・月割した平準化コスト
+ */
+(function (root) {
+  const SPECIAL = '特別費';
+  const PAYS = ['card', 'cash', 'qr', 'deduction', 'point', 'other'];
+  const PAY_LABEL = { card: 'カード', cash: '現金', qr: 'QR', deduction: '天引き', point: 'ポイント', other: 'その他' };
+
+  const int = v => { const n = Math.round(Number(v)); return Number.isFinite(n) ? n : 0; };
+
+  /* ---------- v1 → v2 の読み込み時補完 ---------- */
+  function normTx(t) {
+    const amount = Math.max(0, int(t.amount));
+    const isExp = t.type !== 'income';
+    const point = isExp ? Math.min(Math.max(0, int(t.point)), amount) : 0;
+    const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
+    const pay = PAYS.includes(t.pay) ? t.pay : 'other';
+    return Object.assign({}, t, { amount, point, spread, pay });
+  }
+  function normFixed(f) {
+    const cycle = f.cycle === 'yearly' ? 'yearly' : 'monthly';
+    const bm = int(f.billingMonth);
+    const billingMonth = bm >= 1 && bm <= 12 ? bm : null;
+    const pay = PAYS.includes(f.pay) ? f.pay : 'card';
+    return Object.assign({}, f, { amount: Math.max(0, int(f.amount)), cycle, billingMonth, pay });
+  }
+  // v1 は { 食費: 42000, ... } のフラット、v2 は { monthly: {...}, annualSpecial, monthlySavingsTarget }
+  function normBudget(b) {
+    const out = { monthly: {}, annualSpecial: 0, monthlySavingsTarget: 0 };
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return out;
+    const isV2 = b.monthly && typeof b.monthly === 'object';
+    const src = isV2 ? b.monthly : b;
+    Object.entries(src).forEach(([k, v]) => {
+      if (isV2 || (k !== 'annualSpecial' && k !== 'monthlySavingsTarget' && k !== 'monthly')) {
+        const n = int(v); if (n > 0) out.monthly[k] = n;
+      }
+    });
+    out.annualSpecial = Math.max(0, int(b.annualSpecial));
+    out.monthlySavingsTarget = Math.max(0, int(b.monthlySavingsTarget));
+    return out;
+  }
+  function hasBudget(b) {
+    const n = normBudget(b);
+    return Object.keys(n.monthly).length > 0 || n.annualSpecial > 0 || n.monthlySavingsTarget > 0;
+  }
+
+  /* ---------- 月の計算 ---------- */
+  const ymOf = date => String(date).slice(0, 7);
+  function addYM(ym, n) {
+    const [y, m] = ym.split('-').map(Number);
+    const i = y * 12 + (m - 1) + n;
+    return Math.floor(i / 12) + '-' + String((i % 12) + 1).padStart(2, '0');
+  }
+  function diffYM(a, b) { // b - a（月数）
+    const [ya, ma] = a.split('-').map(Number), [yb, mb] = b.split('-').map(Number);
+    return (yb * 12 + mb) - (ya * 12 + ma);
+  }
+
+  const cashOut = t => { const n = normTx(t); return n.amount - n.point; };
+
+  // 按分：対象月がまとめ払いの期間内なら月割額。端数は初月に寄せて合計を一致させる
+  function spreadShare(t, ym) {
+    const n = normTx(t);
+    const start = ymOf(n.date);
+    const k = diffYM(start, ym);
+    if (k < 0 || k >= n.spread) return 0;
+    const base = Math.floor(n.amount / n.spread);
+    return k === 0 ? base + (n.amount % n.spread) : base;
+  }
+  // CF: 年払いは請求月だけ全額
+  function fixedCF(f, month) {
+    const n = normFixed(f);
+    if (n.cycle === 'monthly') return n.amount;
+    return n.billingMonth === month ? n.amount : 0;
+  }
+  // 予算ペース: 年払いは 1/12 を毎月
+  function fixedLeveled(f) {
+    const n = normFixed(f);
+    return n.cycle === 'yearly' ? Math.round(n.amount / 12) : n.amount;
+  }
+
+  const sum = (arr, fn) => arr.reduce((s, x) => s + fn(x), 0);
+  const isExp = t => t.type !== 'income';
+
+  /* ---------- ビュー①：請求・キャッシュフロー ---------- */
+  function cfView(kb, kbf, ym) {
+    const month = Number(ym.slice(5, 7));
+    const txs = (kb || []).filter(t => ymOf(t.date) === ym).map(normTx);
+    const exp = txs.filter(isExp);
+    const income = sum(txs.filter(t => !isExp(t)), t => t.amount);
+    const fixed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { cf: fixedCF(f, month) })).filter(f => f.cf > 0);
+    const byPay = {};
+    PAYS.forEach(p => { byPay[p] = 0; });
+    exp.forEach(t => { byPay[t.pay] += t.amount - t.point; });
+    fixed.forEach(f => { byPay[f.pay] += f.cf; });
+    const txOut = sum(exp, t => t.amount - t.point);
+    const fixedOut = sum(fixed, f => f.cf);
+    return {
+      income, txOut, fixedOut, total: txOut + fixedOut,
+      points: sum(exp, t => t.point),
+      byPay, card: byPay.card,
+      txs: exp, fixed,
+    };
+  }
+
+  /* ---------- ビュー②：予算・月次実力値 ---------- */
+  function budgetView(kb, kbf, kbb, ym) {
+    const b = normBudget(kbb);
+    const year = ym.slice(0, 4);
+    const all = (kb || []).map(normTx);
+    const monthTx = all.filter(t => ymOf(t.date) === ym);
+    const exp = monthTx.filter(isExp);
+    const income = sum(monthTx.filter(t => !isExp(t)), t => t.amount);
+
+    // 通常費（特別費以外）のカテゴリ別消化。ポイント充当分も含めて amount ベース
+    const byCat = {};
+    exp.filter(t => t.category !== SPECIAL).forEach(t => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
+    const normalUsed = sum(Object.values(byCat), v => v);
+    const normalBudget = sum(Object.values(b.monthly), v => v);
+
+    // 年間特別費プール（暦年）
+    const specialTx = all.filter(t => isExp(t) && t.category === SPECIAL && t.date.slice(0, 4) === year);
+    const specialUsed = sum(specialTx, t => t.amount);
+
+    // 平準化コスト
+    const spreadItems = all.filter(isExp).map(t => Object.assign({}, t, { share: spreadShare(t, ym) })).filter(t => t.share > 0);
+    const spreadTotal = sum(spreadItems, t => t.share);
+    const fixed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { leveled: fixedLeveled(f) }));
+    const fixedTotal = sum(fixed, f => f.leveled);
+    const leveledTotal = spreadTotal + fixedTotal;
+    const surplus = income - leveledTotal;
+
+    return {
+      budget: b, income,
+      byCat, normalUsed, normalBudget,
+      special: { used: specialUsed, pool: b.annualSpecial, remain: b.annualSpecial - specialUsed, items: specialTx },
+      spreadItems, spreadTotal, fixed, fixedTotal, leveledTotal,
+      surplus, savingsTarget: b.monthlySavingsTarget,
+      savingsGap: b.monthlySavingsTarget ? surplus - b.monthlySavingsTarget : null,
+      points: sum(exp, t => t.point),
+    };
+  }
+
+  const api = {
+    SPECIAL, PAYS, PAY_LABEL,
+    normTx, normFixed, normBudget, hasBudget,
+    ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedLeveled,
+    cfView, budgetView,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.KakeiboCalc = api;
+})(this);
