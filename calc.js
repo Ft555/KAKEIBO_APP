@@ -20,14 +20,28 @@
     const point = isExp ? Math.min(Math.max(0, int(t.point)), amount) : 0;
     const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
     const pay = PAYS.includes(t.pay) ? t.pay : 'other';
-    return Object.assign({}, t, { amount, point, spread, pay });
+    const card = pay === 'card' && Number(t.card) ? Number(t.card) : null;
+    return Object.assign({}, t, { amount, point, spread, pay, card });
   }
   function normFixed(f) {
     const cycle = f.cycle === 'yearly' ? 'yearly' : 'monthly';
     const bm = int(f.billingMonth);
     const billingMonth = bm >= 1 && bm <= 12 ? bm : null;
     const pay = PAYS.includes(f.pay) ? f.pay : 'card';
-    return Object.assign({}, f, { amount: Math.max(0, int(f.amount)), cycle, billingMonth, pay });
+    const card = pay === 'card' && Number(f.card) ? Number(f.card) : null;
+    return Object.assign({}, f, { amount: Math.max(0, int(f.amount)), cycle, billingMonth, pay, card });
+  }
+  /* ---------- カード（kb_cards） ---------- */
+  const BRANDS = ['VISA', 'Mastercard', 'JCB', 'AMEX', 'Diners', 'その他'];
+  // closeDay: 締め日（1〜31）。0 は月末締め
+  function normCard(c) {
+    const d = int(c && c.closeDay);
+    return {
+      id: Number(c && c.id) || 0,
+      name: String((c && c.name) || '').slice(0, 30),
+      brand: BRANDS.includes(c && c.brand) ? c.brand : 'その他',
+      closeDay: d >= 1 && d <= 31 ? d : 0,
+    };
   }
   // v1 は { 食費: 42000, ... } のフラット、v2 は { monthly: {...}, annualSpecial, monthlySavingsTarget }
   function normBudget(b) {
@@ -59,6 +73,17 @@
   function diffYM(a, b) { // b - a（月数）
     const [ya, ma] = a.split('-').map(Number), [yb, mb] = b.split('-').map(Number);
     return (yb * 12 + mb) - (ya * 12 + ma);
+  }
+
+  const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+  const dstr = (ym, d) => ym + '-' + String(Math.min(d, lastDay(ym))).padStart(2, '0');
+  // targetYM に締まる請求の利用期間 [from, to]（日付文字列）。月末締めならその月の1日〜末日
+  function cardPeriod(closeDay, ym) {
+    if (!closeDay || closeDay >= 31) return { from: ym + '-01', to: dstr(ym, 31) };
+    const prev = addYM(ym, -1);
+    const pc = Math.min(closeDay, lastDay(prev));
+    const from = pc >= lastDay(prev) ? ym + '-01' : dstr(prev, pc + 1);
+    return { from, to: dstr(ym, closeDay) };
   }
 
   const cashOut = t => { const n = normTx(t); return n.amount - n.point; };
@@ -146,9 +171,29 @@
     };
   }
 
+  /* ---------- カードごとの請求（締め日期間） ----------
+   * 登録カードごとに、targetYM に締まる期間の利用（ポイント分を除く）と、その月の固定費を集計。
+   * カード未指定・削除済みカードの分は「未指定」として利用月で集計する */
+  function cardStatements(kb, kbf, cards, ym) {
+    const month = Number(ym.slice(5, 7));
+    const list = (cards || []).map(normCard).filter(c => c.id);
+    const ids = new Set(list.map(c => c.id));
+    const exp = (kb || []).filter(isExp).map(normTx).filter(t => t.pay === 'card');
+    const fixed = (kbf || []).map(normFixed).filter(f => f.pay === 'card').map(f => Object.assign({}, f, { cf: fixedCF(f, month) })).filter(f => f.cf > 0);
+    const build = (card, period, txPick, fxPick) => {
+      const txs = exp.filter(txPick).filter(t => t.date >= period.from && t.date <= period.to).map(t => Object.assign({}, t, { out: t.amount - t.point }));
+      const fx = fixed.filter(fxPick);
+      return { card, from: period.from, to: period.to, txs, fixed: fx, total: sum(txs, t => t.out) + sum(fx, f => f.cf) };
+    };
+    const out = list.map(c => build(c, cardPeriod(c.closeDay, ym), t => t.card === c.id, f => f.card === c.id));
+    const un = build(null, cardPeriod(0, ym), t => !ids.has(t.card), f => !ids.has(f.card));
+    if (un.total > 0 || !list.length) out.push(un);
+    return out;
+  }
+
   const api = {
     SPECIAL, PAYS, PAY_LABEL,
-    normTx, normFixed, normBudget, hasBudget,
+    normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
     ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedLeveled,
     cfView, budgetView,
   };

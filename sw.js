@@ -1,6 +1,6 @@
 // オフライン用 Service Worker：一度開けば以降はネット無しで起動できる
-// アプリを更新したら CACHE のバージョンを上げる（例: kakeibo-v6）
-const CACHE = 'kakeibo-v6';
+// アプリを更新したら CACHE のバージョンを上げる（例: kakeibo-v7）
+const CACHE = 'kakeibo-v7';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './calc.js'];
 
 self.addEventListener('install', e => {
