@@ -97,6 +97,13 @@
     const base = Math.floor(n.amount / n.spread);
     return k === 0 ? base + (n.amount % n.spread) : base;
   }
+  // その月に按分期間中のまとめ払い（固定費タブ用）。k は何ヶ月目か（1始まり）
+  function activeSpreads(kb, ym) {
+    return (kb || []).map(normTx).filter(t => t.type !== 'income' && t.spread > 1)
+      .map(t => Object.assign({}, t, { share: spreadShare(t, ym), k: diffYM(ymOf(t.date), ym) + 1 }))
+      .filter(t => t.share > 0)
+      .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  }
   // CF: 年払いは請求月だけ全額
   function fixedCF(f, month) {
     const n = normFixed(f);
@@ -241,7 +248,7 @@
   const api = {
     SPECIAL, PAYS, PAY_LABEL,
     normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
-    ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedLeveled,
+    ymOf, addYM, diffYM, cashOut, spreadShare, activeSpreads, fixedCF, fixedLeveled,
     cfView, budgetView, evalAmount, isFormula,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

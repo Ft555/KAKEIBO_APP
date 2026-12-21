@@ -1099,7 +1099,16 @@ document.getElementById('save-fx').addEventListener('click',()=>{
 });
 function renderFixed(){
   const fx=ld('kb_f',[]);const el=document.getElementById('fx-list');
-  if(!fx.length){el.innerHTML='<div class="empty"><div class="ei">🔁</div><p>まだ固定費がありません</p></div>';return}
+  const t0=today().slice(0,7),sps=K.activeSpreads(ld('kb'),t0);
+  const spH=sps.length?`<div class="slbl" style="margin:16px 4px 8px">按分中のまとめ払い（${+t0.slice(5)}月分）</div>`
+    +sps.map(t=>`
+    <div class="fxi tap" data-eid="${t.id}">
+      <div class="fxicon">${catIcon(t.category)}</div>
+      <div class="fxinfo"><div class="fxname">${esc(t.memo||t.category)}<span class="tag sp">${t.k}/${t.spread}</span></div><div class="fxsub">${fdate(t.date)}に${yen(t.amount)}・残り${t.spread-t.k}ヶ月</div></div>
+      <div class="fxamt">${yen(t.share)}<span style="font-size:11px;color:var(--t2)">/月</span></div>
+    </div>`).join('')
+    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">按分の月額 ${yen(sps.reduce((s,t)=>s+t.share,0))}<div style="font-size:11px;font-weight:400;color:var(--t2)">記録は買った月に残したまま、ここにも表示しています</div></div>`:'';
+  if(!fx.length){el.innerHTML='<div class="empty"><div class="ei">🔁</div><p>まだ固定費がありません</p></div>'+spH;bindEdit(el);return}
   const total=fx.reduce((s,f)=>s+K.fixedLeveled(f),0);
   el.innerHTML=fx.map(f=>`
     <div class="fxi tap" data-fid="${f.id}">
@@ -1108,7 +1117,7 @@ function renderFixed(){
       <div class="fxamt">${yen(f.amount)}${K.normFixed(f).cycle==='yearly'?'<span style="font-size:11px;color:var(--t2)">/年</span>':''}</div>
       <button class="del-btn" data-id="${f.id}" aria-label="削除">✕</button>
     </div>`).join('')
-    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">月額合計 ${yen(total)}${fx.some(f=>K.normFixed(f).cycle==='yearly')?'<div style="font-size:11px;font-weight:400;color:var(--t2)">年払いは12で割った額で計算</div>':''}</div>`;
+    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">月額合計 ${yen(total)}${fx.some(f=>K.normFixed(f).cycle==='yearly')?'<div style="font-size:11px;font-weight:400;color:var(--t2)">年払いは12で割った額で計算</div>':''}</div>`+spH;
   el.querySelectorAll('.del-btn').forEach(b=>{
     b.addEventListener('click',e=>{e.stopPropagation();sv('kb_f',ld('kb_f',[]).filter(f=>f.id!==Number(b.dataset.id)));renderFixed();toast('削除しました')});
   });

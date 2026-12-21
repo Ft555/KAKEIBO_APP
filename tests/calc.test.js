@@ -151,3 +151,15 @@ test('カード未登録なら未指定の1枠だけ（従来どおり利用月�
   const st = C.cardStatements([tx({ amount: 100, pay: 'card' })], [], [], '2026-12');
   assert.equal(st.length, 1); assert.equal(st[0].total, 100);
 });
+
+test('按分中のまとめ払いだけを月ごとに拾い、何ヶ月目かを付ける', () => {
+  const kb = [
+    tx({ id: 1, amount: 12800, spread: 12, date: '2026-12-08' }),
+    tx({ id: 2, amount: 3000, date: '2026-12-10' }),
+    tx({ id: 3, amount: 6000, spread: 3, date: '2026-08-01' }),
+  ];
+  const a = C.activeSpreads(kb, '2027-01');
+  assert.deepEqual(a.map(t => [t.id, t.k, t.share]), [[1, 2, 1066]]);
+  assert.deepEqual(C.activeSpreads(kb, '2026-12').map(t => t.share), [1074]);
+  assert.equal(C.activeSpreads(kb, '2027-12').length, 0);
+});
