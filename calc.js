@@ -17,9 +17,10 @@
   function normTx(t) {
     const amount = Math.max(0, int(t.amount));
     const isExp = t.type !== 'income';
-    const point = isExp ? Math.min(Math.max(0, int(t.point)), amount) : 0;
-    const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
     const pay = PAYS.includes(t.pay) ? t.pay : 'other';
+    // 支払い方法が「ポイント」なら全額ポイント扱い（実支払いには含めない）
+    const point = !isExp ? 0 : pay === 'point' ? amount : Math.min(Math.max(0, int(t.point)), amount);
+    const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
     const card = pay === 'card' && Number(t.card) ? Number(t.card) : null;
     return Object.assign({}, t, { amount, point, spread, pay, card });
   }
@@ -29,7 +30,10 @@
     const billingMonth = bm >= 1 && bm <= 12 ? bm : null;
     const pay = PAYS.includes(f.pay) ? f.pay : 'card';
     const card = pay === 'card' && Number(f.card) ? Number(f.card) : null;
-    return Object.assign({}, f, { amount: Math.max(0, int(f.amount)), cycle, billingMonth, pay, card });
+    const amount = Math.max(0, int(f.amount));
+    // ポイント充当（請求ごと）。支払い方法が「ポイント」なら全額ポイント扱い（記録と同じ）
+    const point = pay === 'point' ? amount : Math.min(Math.max(0, int(f.point)), amount);
+    return Object.assign({}, f, { amount, cycle, billingMonth, pay, card, point });
   }
   /* ---------- カード（kb_cards） ---------- */
   const BRANDS = ['VISA', 'Mastercard', 'JCB', 'AMEX', 'Diners', 'その他'];
@@ -104,11 +108,17 @@
       .filter(t => t.share > 0)
       .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   }
-  // CF: 年払いは請求月だけ全額
+  // その月に請求があるか（毎月は常に、年払いは請求月だけ）
+  const billedIn = (n, month) => n.cycle === 'monthly' || n.billingMonth === month;
+  // CF: 年払いは請求月だけ全額。ポイント充当分は除く（お金で払う額）
   function fixedCF(f, month) {
     const n = normFixed(f);
-    if (n.cycle === 'monthly') return n.amount;
-    return n.billingMonth === month ? n.amount : 0;
+    return billedIn(n, month) ? n.amount - n.point : 0;
+  }
+  // その月の請求に充てるポイント
+  function fixedPoint(f, month) {
+    const n = normFixed(f);
+    return billedIn(n, month) ? n.point : 0;
   }
   // 予算ペース: 年払いは 1/12 を毎月
   function fixedLeveled(f) {
@@ -125,16 +135,19 @@
     const txs = (kb || []).filter(t => ymOf(t.date) === ym).map(normTx);
     const exp = txs.filter(isExp);
     const income = sum(txs.filter(t => !isExp(t)), t => t.amount);
-    const fixed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { cf: fixedCF(f, month) })).filter(f => f.cf > 0);
+    const billed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { cf: fixedCF(f, month), pt: fixedPoint(f, month) }));
+    const fixed = billed.filter(f => f.cf > 0);
     const byPay = {};
     PAYS.forEach(p => { byPay[p] = 0; });
     exp.forEach(t => { byPay[t.pay] += t.amount - t.point; });
     fixed.forEach(f => { byPay[f.pay] += f.cf; });
     const txOut = sum(exp, t => t.amount - t.point);
     const fixedOut = sum(fixed, f => f.cf);
+    const points = sum(exp, t => t.point) + sum(billed, f => f.pt); // 固定費のポイント充当分も含む
     return {
       income, txOut, fixedOut, total: txOut + fixedOut,
-      points: sum(exp, t => t.point),
+      gross: txOut + fixedOut + points, // ポイント込みの総額
+      points,
       byPay, card: byPay.card,
       txs: exp, fixed,
     };
@@ -174,7 +187,7 @@
       spreadItems, spreadTotal, fixed, fixedTotal, leveledTotal,
       surplus, savingsTarget: b.monthlySavingsTarget,
       savingsGap: b.monthlySavingsTarget ? surplus - b.monthlySavingsTarget : null,
-      points: sum(exp, t => t.point),
+      points: sum(exp, t => t.point) + sum(fixed, f => fixedPoint(f, Number(ym.slice(5, 7)))),
     };
   }
 
@@ -245,11 +258,22 @@
   // 数字だけの入力ではなく、計算式になっているか（結果のプレビュー表示に使う）
   const isFormula = str => /\d\s*[-+*/()]|[()]|[-+*/]\s*\d/.test(normExpr(str).replace(/^[-+]/, ''));
 
+  /* ---------- 今月の引き落とし（お金が口座から出る額） ----------
+   * カード: 前月に締まった請求（翌月払いとみなす）。カード以外: 今月の利用分（ポイント分を除く） */
+  function monthOutflow(kb, kbf, cards, ym) {
+    const closeYM = addYM(ym, -1);
+    const statements = cardStatements(kb, kbf, cards, closeYM);
+    const card = sum(statements, s => s.total);
+    const v = cfView(kb, kbf, ym);
+    const nonCard = v.total - v.byPay.card;
+    return { closeYM, statements, card, nonCard, total: card + nonCard };
+  }
+
   const api = {
     SPECIAL, PAYS, PAY_LABEL,
     normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
-    ymOf, addYM, diffYM, cashOut, spreadShare, activeSpreads, fixedCF, fixedLeveled,
-    cfView, budgetView, evalAmount, isFormula,
+    ymOf, addYM, diffYM, cashOut, spreadShare, activeSpreads, fixedCF, fixedPoint, fixedLeveled,
+    cfView, budgetView, evalAmount, isFormula, monthOutflow,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KakeiboCalc = api;
