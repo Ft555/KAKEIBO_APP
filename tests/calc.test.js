@@ -178,3 +178,33 @@ test('今月の引き落とし = 先月締めのカード請求 + カード以�
   assert.equal(o.nonCard, 5500);
   assert.equal(o.total, 6800);
 });
+
+test('固定費のポイント利用：CF・カード請求・引き落としから除き、予算ペースは総額のまま', () => {
+  const kbf = [
+    { id: 1, name: '携帯', amount: 3000, category: '通信費', pay: 'card', point: 500 },
+    { id: 2, name: 'サブスク', amount: 1000, category: '娯楽', pay: 'point' },
+    { id: 3, name: '保険', amount: 12000, category: '保険', cycle: 'yearly', billingMonth: 12, pay: 'card', point: 2000 },
+  ];
+  assert.equal(C.normFixed(kbf[0]).point, 500);
+  assert.equal(C.normFixed(kbf[1]).point, 1000); // 支払い方法がポイントなら全額
+  assert.equal(C.normFixed({ amount: 100, point: 999 }).point, 100); // 金額を超えない
+  assert.equal(C.fixedCF(kbf[0], 12), 2500);
+  assert.equal(C.fixedCF(kbf[2], 12), 10000);
+  assert.equal(C.fixedCF(kbf[2], 11), 0);
+  assert.equal(C.fixedPoint(kbf[2], 11), 0);
+
+  const v = C.cfView([tx({ amount: 1000, point: 300, pay: 'cash' })], kbf, '2026-12');
+  assert.equal(v.fixedOut, 2500 + 10000);
+  assert.equal(v.points, 300 + 500 + 1000 + 2000);
+  assert.equal(v.gross, 1000 + 3000 + 1000 + 12000); // ポイント込みの総額
+  assert.equal(v.byPay.card, 12500);
+  assert.deepEqual(v.fixed.map(f => f.id), [1, 3]); // 全額ポイントの固定費はお金の支払いなし
+
+  const st = C.cardStatements([], kbf, [], '2026-12');
+  assert.equal(st[0].total, 12500);
+  assert.equal(C.monthOutflow([], kbf, [], '2027-01').card, 12500);
+
+  const b = C.budgetView([], kbf, {}, '2026-12');
+  assert.equal(b.fixedTotal, 3000 + 1000 + 1000);
+  assert.equal(b.points, 500 + 1000 + 2000);
+});

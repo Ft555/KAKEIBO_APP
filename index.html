@@ -301,6 +301,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <select class="fsel fi" id="fx-month" style="display:none"></select>
     <div class="catgr" id="fxcatgr" style="margin-bottom:10px"></div>
     <div class="payrow" id="fxpayrow"></div>
+    <div class="ptrow">
+      <input type="text" class="fi calc" id="fx-pt" placeholder="ポイント利用（任意・毎回の請求に充てる額）" inputmode="decimal" autocomplete="off">
+      <button type="button" class="ptbtn" id="fx-ptall">全額PT</button>
+    </div>
     <button class="sbtn-sm" id="save-fx">追加する</button>
   </div>
   <div id="fx-list"></div>
@@ -348,6 +352,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="fgrid">
         <div><div class="ed-sub">周期</div><select class="fsel fi" id="ed-cycle" style="margin:0"><option value="monthly">毎月</option><option value="yearly">毎年</option></select></div>
         <div><div class="ed-sub">請求月（年払い）</div><select class="fsel fi" id="ed-bmonth" style="margin:0"></select></div>
+      </div>
+      <div class="fgrid">
+        <div><div class="ed-sub">ポイント利用（毎回の請求）</div><input type="text" class="fi calc" id="ed-fxpt" placeholder="0" inputmode="decimal" autocomplete="off" style="margin:0"></div>
       </div>
     </div>
     <div id="ed-payw"><div class="ed-sub">支払い方法</div><div class="payrow" id="ed-payrow"></div></div>
@@ -479,7 +486,8 @@ function txTags(t){
 function fxSub(f){
   const n=K.normFixed(f);
   const c=n.pay==='card'&&cardById(n.card);
-  return esc(n.category)+'・'+(n.cycle==='yearly'?`毎年${n.billingMonth||'?'}月`:'毎月')+'・'+(c?'💳 '+esc(c.name):PAYL[n.pay]);
+  return esc(n.category)+'・'+(n.cycle==='yearly'?`毎年${n.billingMonth||'?'}月`:'毎月')+'・'+(c?'💳 '+esc(c.name):PAYL[n.pay])
+    +(n.point&&n.pay!=='point'?`<span class="tag pt">PT ${yen(n.point)}</span>`:'');
 }
 function monthOpts(sel){return Array.from({length:12},(_,i)=>`<option value="${i+1}"${sel===i+1?' selected':''}>${i+1}月</option>`).join('')}
 
@@ -756,6 +764,7 @@ function openEdit(mode,id){
     const n=K.normFixed(it);edPay=n.pay;edCard=n.card;
     document.getElementById('ed-cycle').value=n.cycle;
     document.getElementById('ed-bmonth').innerHTML=monthOpts(n.billingMonth||new Date().getMonth()+1);
+    document.getElementById('ed-fxpt').value=n.point||'';
     setEdType('expense');
   }
   renderEdCats();renderEdPay();updEdExtra();
@@ -776,7 +785,10 @@ document.getElementById('ed-save').addEventListener('click',()=>{
     if(!memo){toast('名称を入力してください');return}
     it.name=memo;it.cycle=document.getElementById('ed-cycle').value;
     it.billingMonth=it.cycle==='yearly'?Number(document.getElementById('ed-bmonth').value):null;
+    const pt=amtOf('ed-fxpt');
+    if(pt>amt){toast('ポイントが金額を超えています');return}
     it.pay=edPay;if(edPay==='card'&&cardById(edCard))it.card=edCard;else delete it.card;
+    if(pt&&edPay!=='point')it.point=pt;else delete it.point;
   }else{
     if(!date){toast('日付を入力してください');return}
     it.type=edType;it.memo=memo;it.date=date;
@@ -797,7 +809,7 @@ document.getElementById('ed-tofx').addEventListener('click',()=>{
   if(!edMoveArmed){edMoveArmed=true;b.classList.add('armed');b.textContent='もう一度押すと移動（この記録は履歴から消えます）';return}
   const it=ld('kb',[]).find(x=>x.id===edId);if(!it){closeEdit();return}
   const n=K.normTx(it);
-  const fx=ld('kb_f',[]);const nf={id:Date.now(),name:(it.memo||it.category).slice(0,40),amount:n.amount,category:it.category,cycle:'monthly',billingMonth:Number(it.date.slice(5,7)),pay:n.pay==='other'?'card':n.pay};if(n.card)nf.card=n.card;
+  const fx=ld('kb_f',[]);const nf={id:Date.now(),name:(it.memo||it.category).slice(0,40),amount:n.amount,category:it.category,cycle:'monthly',billingMonth:Number(it.date.slice(5,7)),pay:n.pay==='other'?'card':n.pay};if(n.card)nf.card=n.card;if(n.point&&n.pay!=='point')nf.point=n.point;
   fx.push(nf);sv('kb_f',fx);sv('kb',ld('kb',[]).filter(x=>x.id!==edId));
   refreshView();toast('固定費に移しました。周期を確認してください');
   openEdit('fx',nf.id);
@@ -887,6 +899,7 @@ function cleanFixed(f){
   if(n.cycle==='yearly')o.billingMonth=n.billingMonth||1;else if(f.billingMonth!==undefined)o.billingMonth=null;
   if(f.pay!==undefined)o.pay=n.pay;
   if(n.card)o.card=n.card;
+  if(n.point&&n.pay!=='point')o.point=n.point;
   return o;
 }
 function cleanCard(c){
@@ -1022,7 +1035,7 @@ function renderSum(){
       ${cfPay==='other'&&rows.length?`<div class="bulk"><div class="note" style="margin:0 0 6px">支払い方法が入っていない記録です。まとめて設定できます。</div>
         <div style="display:flex;gap:6px"><select class="fsel" id="bulk-pay" style="margin:0;flex:1">${bulkOpts.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select><button class="sbtn-sm" id="bulk-go" style="width:auto;padding:9px 12px">${rows.length}件に設定</button></div></div>`:''}
       ${rows.length?rows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?+r.d.slice(8):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
-        <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t?txTags(r.t):r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
+        <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t?txTags(r.t):(r.f.point?`<span class="tag pt">PT ${yen(r.f.point)}</span>`:'')+(r.f.cycle==='yearly'?'<span class="tag">年払い</span>':'')}</span></div>
         <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
         :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この支払い方法の利用はありません</div>'}
       <div class="note">${m}月に使った日（決済日）で集計しています。ポイントで払った分は除いた額です。${cfPay==='card'?'カードは締め日のあと、翌月以降に引き落とされます。':''}</div></div>`;
@@ -1036,7 +1049,7 @@ function renderSum(){
         <div class="paychips">${st.map(x=>{const id=x.card?x.card.id:0;return`<button class="pchip${id===cfCard?' on':''}" data-cc="${id}">${x.card?'💳 '+esc(x.card.name):'カード未指定'}<b>${yen(x.total)}</b></button>`}).join('')}</div>
         <div class="note" style="margin:0 0 6px">${cur.card?`${esc(cur.card.brand)}・${closeLbl(cur.card.closeDay)}　`:''}利用期間 ${fd(cur.from)}〜${fd(cur.to)}${cur.card?'':'（未指定のカード払いは利用月で集計）'}</div>
         ${srows.length?srows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?fd(r.d):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
-          <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t&&r.t.point?`<span class="tag pt">PT ${yen(r.t.point)}</span>`:''}${r.f&&r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
+          <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t&&r.t.point?`<span class="tag pt">PT ${yen(r.t.point)}</span>`:''}${r.f&&r.f.point?`<span class="tag pt">PT ${yen(r.f.point)}</span>`:''}${r.f&&r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
           <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
           :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この期間の利用はありません</div>'}</div>`;
       extra.querySelectorAll('.pchip[data-cc]').forEach(b=>b.addEventListener('click',()=>{cfCard=Number(b.dataset.cc);renderSum()}));
@@ -1097,19 +1110,33 @@ function renderFxForm(){
   document.querySelectorAll('#fxcyrow .tybtn').forEach(b=>b.classList.toggle('on',b.dataset.t===fxcycle));
   const ms=document.getElementById('fx-month');ms.style.display=fxcycle==='yearly'?'block':'none';
   if(!ms.innerHTML)ms.innerHTML=monthOpts(new Date().getMonth()+1).replace(/>(\d+)月</g,'>請求月：$1月<');
-  mkPayRow('fxpayrow',()=>fxpay,p=>fxpay=p,{card:{get:()=>fxcard,set:v=>fxcard=v}});
+  mkPayRow('fxpayrow',()=>fxpay,p=>{fxpay=p;if(p!=='point'&&fxPtAll)setFxPtAll(false,true)},{card:{get:()=>fxcard,set:v=>fxcard=v}});
 }
+/* 固定費のポイント利用（記録の追加画面と同じ動き。全額PT で支払い方法も「ポイント」にする） */
+let fxPtAll=false,fxPayBeforePt='card';
+function setFxPtAll(on,keepPay){
+  fxPtAll=on;const pt=document.getElementById('fx-pt');
+  document.getElementById('fx-ptall').classList.toggle('on',on);
+  if(on){fxPayBeforePt=fxpay;fxpay='point';pt.value=document.getElementById('fx-amt').value||''}
+  else{if(!keepPay)fxpay=fxPayBeforePt;pt.value=''}
+  renderFxForm();
+}
+document.getElementById('fx-ptall').addEventListener('click',()=>setFxPtAll(!fxPtAll));
+document.getElementById('fx-amt').addEventListener('input',()=>{if(fxPtAll)document.getElementById('fx-pt').value=document.getElementById('fx-amt').value});
+document.getElementById('fx-pt').addEventListener('input',()=>{if(fxPtAll){fxPtAll=false;document.getElementById('fx-ptall').classList.remove('on')}});
 document.querySelectorAll('#fxcyrow .tybtn').forEach(b=>b.addEventListener('click',()=>{fxcycle=b.dataset.t;renderFxForm()}));
 document.getElementById('save-fx').addEventListener('click',()=>{
   const name=document.getElementById('fx-name').value.trim();
-  const amt=amtOf('fx-amt');
+  const amt=amtOf('fx-amt'),pt=amtOf('fx-pt');
   if(!name||!amt){toast('名称と金額を入力してください');return}
+  if(pt>amt){toast('ポイントが金額を超えています');return}
   if(!fxselcat){toast('カテゴリを選んでください');return}
   const fx=ld('kb_f',[]);fx.push({id:Date.now(),name,amount:amt,category:fxselcat,cycle:fxcycle,
     billingMonth:fxcycle==='yearly'?Number(document.getElementById('fx-month').value):null,pay:fxpay});
   if(fxpay==='card'&&cardById(fxcard))fx[fx.length-1].card=fxcard;
+  if(pt&&fxpay!=='point')fx[fx.length-1].point=pt;
   sv('kb_f',fx);
-  document.getElementById('fx-name').value='';document.getElementById('fx-amt').value='';fxcycle='monthly';fxpay='card';fxcard=null;
+  document.getElementById('fx-name').value='';document.getElementById('fx-amt').value='';if(fxPtAll)setFxPtAll(false);document.getElementById('fx-pt').value='';fxcycle='monthly';fxpay='card';fxcard=null;
   fxselcat='';renderFxCats();document.getElementById('fx-form').style.display='none';
   renderFixed();toast('追加しました ✓');
 });

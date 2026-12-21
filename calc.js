@@ -30,7 +30,10 @@
     const billingMonth = bm >= 1 && bm <= 12 ? bm : null;
     const pay = PAYS.includes(f.pay) ? f.pay : 'card';
     const card = pay === 'card' && Number(f.card) ? Number(f.card) : null;
-    return Object.assign({}, f, { amount: Math.max(0, int(f.amount)), cycle, billingMonth, pay, card });
+    const amount = Math.max(0, int(f.amount));
+    // ポイント充当（請求ごと）。支払い方法が「ポイント」なら全額ポイント扱い（記録と同じ）
+    const point = pay === 'point' ? amount : Math.min(Math.max(0, int(f.point)), amount);
+    return Object.assign({}, f, { amount, cycle, billingMonth, pay, card, point });
   }
   /* ---------- カード（kb_cards） ---------- */
   const BRANDS = ['VISA', 'Mastercard', 'JCB', 'AMEX', 'Diners', 'その他'];
@@ -98,11 +101,17 @@
     const base = Math.floor(n.amount / n.spread);
     return k === 0 ? base + (n.amount % n.spread) : base;
   }
-  // CF: 年払いは請求月だけ全額
+  // その月に請求があるか（毎月は常に、年払いは請求月だけ）
+  const billedIn = (n, month) => n.cycle === 'monthly' || n.billingMonth === month;
+  // CF: 年払いは請求月だけ全額。ポイント充当分は除く（お金で払う額）
   function fixedCF(f, month) {
     const n = normFixed(f);
-    if (n.cycle === 'monthly') return n.amount;
-    return n.billingMonth === month ? n.amount : 0;
+    return billedIn(n, month) ? n.amount - n.point : 0;
+  }
+  // その月の請求に充てるポイント
+  function fixedPoint(f, month) {
+    const n = normFixed(f);
+    return billedIn(n, month) ? n.point : 0;
   }
   // 予算ペース: 年払いは 1/12 を毎月
   function fixedLeveled(f) {
@@ -119,14 +128,15 @@
     const txs = (kb || []).filter(t => ymOf(t.date) === ym).map(normTx);
     const exp = txs.filter(isExp);
     const income = sum(txs.filter(t => !isExp(t)), t => t.amount);
-    const fixed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { cf: fixedCF(f, month) })).filter(f => f.cf > 0);
+    const billed = (kbf || []).map(normFixed).map(f => Object.assign({}, f, { cf: fixedCF(f, month), pt: fixedPoint(f, month) }));
+    const fixed = billed.filter(f => f.cf > 0);
     const byPay = {};
     PAYS.forEach(p => { byPay[p] = 0; });
     exp.forEach(t => { byPay[t.pay] += t.amount - t.point; });
     fixed.forEach(f => { byPay[f.pay] += f.cf; });
     const txOut = sum(exp, t => t.amount - t.point);
     const fixedOut = sum(fixed, f => f.cf);
-    const points = sum(exp, t => t.point);
+    const points = sum(exp, t => t.point) + sum(billed, f => f.pt); // 固定費のポイント充当分も含む
     return {
       income, txOut, fixedOut, total: txOut + fixedOut,
       gross: txOut + fixedOut + points, // ポイント込みの総額
@@ -170,7 +180,7 @@
       spreadItems, spreadTotal, fixed, fixedTotal, leveledTotal,
       surplus, savingsTarget: b.monthlySavingsTarget,
       savingsGap: b.monthlySavingsTarget ? surplus - b.monthlySavingsTarget : null,
-      points: sum(exp, t => t.point),
+      points: sum(exp, t => t.point) + sum(fixed, f => fixedPoint(f, Number(ym.slice(5, 7)))),
     };
   }
 
@@ -255,7 +265,7 @@
   const api = {
     SPECIAL, PAYS, PAY_LABEL,
     normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
-    ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedLeveled,
+    ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedPoint, fixedLeveled,
     cfView, budgetView, evalAmount, isFormula, monthOutflow,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
