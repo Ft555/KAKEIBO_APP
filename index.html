@@ -1095,7 +1095,7 @@ function renderSum(){
     if(carried.length)h+=`<div class="card"><div class="slbl" style="margin-bottom:8px">按分中のまとめ払い</div>
       ${carried.map(t=>{const k=K.diffYM(K.ymOf(t.date),ym)+1;return`<div class="brow tap" data-eid="${t.id}"><div class="bcat">${catIcon(t.category)}</div><div class="bwrap" style="font-size:13px;color:var(--t2)">${esc(t.memo||t.category)} <span class="tag sp">${k}/${t.spread}</span></div><div class="bpct" style="color:var(--exp);font-size:12px;width:auto">${yen(t.share)}</div></div>`}).join('')}</div>`;
     if(v.fixed.length)h+=`<div class="card"><div class="slbl" style="margin-bottom:8px">固定費（年払いは月割）</div>
-      ${v.fixed.map(f=>`<div class="brow"><div class="bcat">${catIcon(f.category)}</div><div class="bwrap" style="font-size:13px;color:var(--t2)">${esc(f.name)}${f.cycle==='yearly'?`<span class="tag">年${yen(f.amount)}</span>`:''}</div><div class="bpct" style="color:var(--exp);font-size:12px;width:auto">${yen(f.leveled)}</div></div>`).join('')}
+      ${v.fixed.map(f=>`<div class="brow"><div class="bcat">${catIcon(f.category)}</div><div class="bwrap" style="font-size:13px;color:var(--t2)">${esc(f.name)}${f.cycle==='yearly'?`<span class="tag">年${yen(f.amount)}</span>`:''}${f.point?`<div style="margin-top:2px"><span class="tag pt" style="margin-left:0">PT ${yen(f.point)}${f.cycle==='yearly'?'/年':''}</span></div>`:''}</div><div class="bpct" style="color:var(--exp);font-size:12px;width:auto">${yen(f.leveled)}</div></div>`).join('')}
       <div style="text-align:right;font-size:13px;font-weight:700;color:var(--exp);margin-top:4px">合計 ${yen(v.fixedTotal)}</div></div>`;
     wrap.innerHTML=h;bindEdit(wrap);
   }
