@@ -17,9 +17,10 @@
   function normTx(t) {
     const amount = Math.max(0, int(t.amount));
     const isExp = t.type !== 'income';
-    const point = isExp ? Math.min(Math.max(0, int(t.point)), amount) : 0;
-    const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
     const pay = PAYS.includes(t.pay) ? t.pay : 'other';
+    // 支払い方法が「ポイント」なら全額ポイント扱い（実支払いには含めない）
+    const point = !isExp ? 0 : pay === 'point' ? amount : Math.min(Math.max(0, int(t.point)), amount);
+    const spread = isExp ? Math.max(1, int(t.spread) || 1) : 1;
     const card = pay === 'card' && Number(t.card) ? Number(t.card) : null;
     return Object.assign({}, t, { amount, point, spread, pay, card });
   }
@@ -132,9 +133,11 @@
     fixed.forEach(f => { byPay[f.pay] += f.cf; });
     const txOut = sum(exp, t => t.amount - t.point);
     const fixedOut = sum(fixed, f => f.cf);
+    const points = sum(exp, t => t.point);
     return {
       income, txOut, fixedOut, total: txOut + fixedOut,
-      points: sum(exp, t => t.point),
+      gross: txOut + fixedOut + points, // ポイント込みの総額
+      points,
       byPay, card: byPay.card,
       txs: exp, fixed,
     };
@@ -198,6 +201,17 @@
     return out;
   }
 
+  /* ---------- 今月の引き落とし（お金が口座から出る額） ----------
+   * カード: 前月に締まった請求（翌月払いとみなす）。カード以外: 今月の利用分（ポイント分を除く） */
+  function monthOutflow(kb, kbf, cards, ym) {
+    const closeYM = addYM(ym, -1);
+    const statements = cardStatements(kb, kbf, cards, closeYM);
+    const card = sum(statements, s => s.total);
+    const v = cfView(kb, kbf, ym);
+    const nonCard = v.total - v.byPay.card;
+    return { closeYM, statements, card, nonCard, total: card + nonCard };
+  }
+
   /* ---------- 金額欄の計算式（例: 1200+340、3000/3、(980+120)*2） ----------
    * 全角数字・記号、× ÷ ＊ ／、桁区切りのカンマ、¥/円 を受け付ける。eval は使わない。
    * 空欄・式が不正・0で割る場合は null。結果は円単位に四捨五入する。 */
@@ -249,7 +263,7 @@
     SPECIAL, PAYS, PAY_LABEL,
     normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
     ymOf, addYM, diffYM, cashOut, spreadShare, activeSpreads, fixedCF, fixedLeveled,
-    cfView, budgetView, evalAmount, isFormula,
+    cfView, budgetView, monthOutflow, evalAmount, isFormula,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KakeiboCalc = api;

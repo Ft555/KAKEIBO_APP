@@ -191,6 +191,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .pchip{flex-shrink:0;padding:7px 10px;border:1.5px solid var(--bd);border-radius:10px;background:var(--s2);font:inherit;font-size:12px;color:var(--tx);cursor:pointer;text-align:left}
 .pchip b{display:block;font-size:14px;margin-top:2px}
 .pchip.on{border-color:var(--acc);background:var(--acc);color:#fff}
+.calc-line{line-height:1.7}
+.bulk{background:var(--s2);border-radius:10px;padding:8px;margin:8px 0}
 .note{font-size:11px;color:var(--t2);line-height:1.5;margin-top:6px}
 .ed-sub{font-size:11px;font-weight:600;color:var(--t2);margin:2px 0 6px}
 .cardpick{flex-basis:100%;display:flex;gap:5px;flex-wrap:wrap;padding:6px 0 0 10px;border-left:2px solid var(--acc);margin-top:2px}
@@ -1001,32 +1003,36 @@ function renderSum(){
   const txs=kb.filter(t=>t.date.startsWith(ym));
   const extra=document.getElementById('sum-extra'),bars=document.getElementById('budget-bars'),wrap=document.getElementById('fixed-sum-wrap');
   if(viewMode==='cf'){
-    const v=K.cfView(kb,kbf,ym);const bal=v.income-v.total;
-    document.getElementById('sgrid').innerHTML=sc('収入',yen(v.income),'inc')+sc('実支払い',yen(v.total),'exp')
-      +sc('差引（実際のお金の出入り）',signed(bal),'',true,balStyle(bal))
-      +(v.points?sc('ポイントで払った分（実支払いに含めない）',yen(v.points),'',true,'color:#d98a00;font-size:16px'):'');
+    const v=K.cfView(kb,kbf,ym);const bal=v.income-v.total;const cards=getCards();
+    const out=K.monthOutflow(kb,kbf,cards,ym);const m=vm.getMonth()+1,pm=+out.closeYM.slice(5);
+    const small=t=>`<span style="font-size:12px;font-weight:400;color:var(--t2)">${t}</span>`;
+    document.getElementById('sgrid').innerHTML=sc('収入',yen(v.income),'inc')+sc(`${m}月に使った額<br>（ポイント分を除く）`,yen(v.total),'exp')
+      +(v.points?sc('ポイントを除いた計算',`<div class="calc-line">${small('使った総額')} ${yen(v.gross)}<br>${small('− ポイントで払った分')} <span style="color:#d98a00">${yen(v.points)}</span><br>${small('＝ お金で払う額')} <span style="color:var(--exp)">${yen(v.total)}</span></div>`,'',true,'font-size:16px'):'')
+      +sc('差引（収入 − 使った額）',signed(bal),'',true,balStyle(bal))
+      +sc(`${m}月の引き落とし（口座から出るお金）`,yen(out.total)+`<div class="note" style="margin-top:2px">カード ${yen(out.card)}（${pm}月締め分）＋ カード以外 ${yen(out.nonCard)}（${m}月の利用）</div>`,'exp',true);
     // 決済手段ごとの小計と明細（カード明細との突合用）
+    const PL=p=>p==='other'?'未設定':PAYL[p];
     const pays=PAYS.filter(p=>v.byPay[p]>0||p==='card');
     if(!pays.includes(cfPay))cfPay='card';
-    const rows=[...v.txs.filter(t=>t.pay===cfPay).map(t=>({d:t.date,name:t.memo||t.category,cat:t.category,amt:t.amount-t.point,t})),
+    const rows=[...v.txs.filter(t=>t.pay===cfPay&&t.amount>t.point).map(t=>({d:t.date,name:t.memo||t.category,cat:t.category,amt:t.amount-t.point,t})),
       ...v.fixed.filter(f=>f.pay===cfPay).map(f=>({d:ym+'-00',name:f.name,cat:f.category,amt:f.cf,f}))].sort((a,b)=>b.d.localeCompare(a.d));
-    extra.innerHTML=`<div class="card"><div class="slbl" style="margin-bottom:8px">支払い方法ごと（${vm.getMonth()+1}月の利用分）</div>
-      <div class="paychips">${pays.map(p=>`<button class="pchip${p===cfPay?' on':''}" data-p="${p}">${PAYL[p]}${p==='card'?(getCards().length?'（今月利用）':'（翌月請求）'):''}<b>${yen(v.byPay[p])}</b></button>`).join('')}</div>
+    const bulkOpts=[...(cards.length?cards.map(c=>[`card:${c.id}`,'💳 '+c.name]):[['card:0','カード']]),...PAYS.filter(p=>p!=='card'&&p!=='other').map(p=>[p,PAYL[p]])];
+    extra.innerHTML=`<div class="card"><div class="slbl" style="margin-bottom:8px">支払い方法ごと（${m}月に使った分）</div>
+      <div class="paychips">${pays.map(p=>`<button class="pchip${p===cfPay?' on':''}" data-p="${p}">${PL(p)}<b>${yen(v.byPay[p])}</b></button>`).join('')}</div>
+      ${cfPay==='other'&&rows.length?`<div class="bulk"><div class="note" style="margin:0 0 6px">支払い方法が入っていない記録です。まとめて設定できます。</div>
+        <div style="display:flex;gap:6px"><select class="fsel" id="bulk-pay" style="margin:0;flex:1">${bulkOpts.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select><button class="sbtn-sm" id="bulk-go" style="width:auto;padding:9px 12px">${rows.length}件に設定</button></div></div>`:''}
       ${rows.length?rows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?+r.d.slice(8):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
         <div class="mi-info"><span class="mi-name">${esc(r.name)}</span><span class="mi-cat">${esc(r.cat)}${r.t?txTags(r.t):r.f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</span></div>
         <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
         :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この支払い方法の利用はありません</div>'}
-      <div class="note">利用日（決済日）の月で集計しています。ポイント充当分は除いた額です。</div></div>`;
-    extra.querySelectorAll('.pchip').forEach(b=>b.addEventListener('click',()=>{cfPay=b.dataset.p;renderSum()}));
-    // カードごとの請求（締め日ベース）
-    const cards=getCards();
+      <div class="note">${m}月に使った日（決済日）で集計しています。ポイントで払った分は除いた額です。${cfPay==='card'?'カードは締め日のあと、翌月以降に引き落とされます。':''}</div></div>`;
     if(cards.length){
       const st=K.cardStatements(kb,kbf,cards,ym);
       if(!st.some(x=>(x.card?x.card.id:0)===cfCard))cfCard=st[0].card?st[0].card.id:0;
       const cur=st.find(x=>(x.card?x.card.id:0)===cfCard);
       const fd=d=>+d.slice(5,7)+'/'+ +d.slice(8);
       const srows=[...cur.txs.map(t=>({d:t.date,name:t.memo||t.category,cat:t.category,amt:t.out,t})),...cur.fixed.map(f=>({d:'0',name:f.name,cat:f.category,amt:f.cf,f}))].sort((a,b)=>b.d.localeCompare(a.d));
-      extra.innerHTML+=`<div class="card"><div class="slbl" style="margin-bottom:8px">カードごとの請求（${vm.getMonth()+1}月締め）</div>
+      extra.innerHTML+=`<div class="card"><div class="slbl" style="margin-bottom:8px">カードごとの請求（${m}月締め → 翌月以降に引き落とし）</div>
         <div class="paychips">${st.map(x=>{const id=x.card?x.card.id:0;return`<button class="pchip${id===cfCard?' on':''}" data-cc="${id}">${x.card?'💳 '+esc(x.card.name):'カード未指定'}<b>${yen(x.total)}</b></button>`}).join('')}</div>
         <div class="note" style="margin:0 0 6px">${cur.card?`${esc(cur.card.brand)}・${closeLbl(cur.card.closeDay)}　`:''}利用期間 ${fd(cur.from)}〜${fd(cur.to)}${cur.card?'':'（未指定のカード払いは利用月で集計）'}</div>
         ${srows.length?srows.map(r=>`<div class="mi-row tap" ${r.t?`data-eid="${r.t.id}"`:`data-fid="${r.f.id}"`}><div class="mi-date">${r.t?fd(r.d):'固定'}</div><div class="mi-icon">${catIcon(r.cat)}</div>
@@ -1034,15 +1040,25 @@ function renderSum(){
           <div class="mi-amt exp">${yen(r.amt)}</div></div>`).join('')
           :'<div style="text-align:center;color:var(--t2);font-size:13px;padding:8px">この期間の利用はありません</div>'}</div>`;
       extra.querySelectorAll('.pchip[data-cc]').forEach(b=>b.addEventListener('click',()=>{cfCard=Number(b.dataset.cc);renderSum()}));
-      extra.querySelectorAll('.pchip[data-p]').forEach(b=>b.addEventListener('click',()=>{cfPay=b.dataset.p;renderSum()}));
     }
+    // カード請求の追加で innerHTML を書き直すので、ここでまとめて登録する
+    extra.querySelectorAll('.pchip[data-p]').forEach(b=>b.addEventListener('click',()=>{cfPay=b.dataset.p;renderSum()}));
+    const bg=document.getElementById('bulk-go');
+    if(bg)bg.addEventListener('click',()=>{
+      const sel=document.getElementById('bulk-pay').value;const [pay,cid]=sel.split(':');
+      const tids=new Set(rows.filter(r=>r.t).map(r=>r.t.id)),fids=new Set(rows.filter(r=>r.f).map(r=>r.f.id));
+      const setPay=x=>{x.pay=pay;if(pay==='card'&&Number(cid))x.card=Number(cid);else delete x.card;return x};
+      sv('kb',ld('kb',[]).map(t=>tids.has(t.id)?setPay(t):t));
+      if(fids.size)sv('kb_f',ld('kb_f',[]).map(f=>fids.has(f.id)?setPay(f):f));
+      toast(`${tids.size+fids.size}件を「${bulkOpts.find(o=>o[0]===sel)[1]}」に設定しました`);
+      cfPay=pay;renderSum();
+    });
+    // カードごとの請求（締め日ベース）
     bindEdit(extra);
     const bycat={};v.txs.forEach(t=>{bycat[t.category]=(bycat[t.category]||0)+t.amount-t.point});v.fixed.forEach(f=>{bycat[f.category]=(bycat[f.category]||0)+f.cf});
     Object.keys(bycat).forEach(c=>{if(!bycat[c])delete bycat[c]});
-    bars.innerHTML=Object.keys(bycat).length?'<div class="slbl" style="margin-bottom:10px">支出内訳（実支払い）</div>'+catBars(bycat,{}):'<div style="text-align:center;color:var(--t2);font-size:13px">支出なし</div>';
-    wrap.innerHTML=v.fixed.length?`<div class="card"><div class="slbl" style="margin-bottom:8px">今月請求の固定費</div>
-      ${v.fixed.map(f=>`<div class="brow"><div class="bcat">${catIcon(f.category)}</div><div class="bwrap" style="font-size:13px;color:var(--t2)">${esc(f.name)}${f.cycle==='yearly'?'<span class="tag">年払い</span>':''}</div><div class="bpct" style="color:var(--exp);font-size:12px;width:auto">${yen(f.cf)}</div></div>`).join('')}
-      <div style="text-align:right;font-size:13px;font-weight:700;color:var(--exp);margin-top:4px">合計 ${yen(v.fixedOut)}</div></div>`:'';
+    bars.innerHTML=Object.keys(bycat).length?'<div class="slbl" style="margin-bottom:10px">支出内訳（使った額・ポイント分を除く）</div>'+catBars(bycat,{}):'<div style="text-align:center;color:var(--t2);font-size:13px">支出なし</div>';
+    wrap.innerHTML=''; // 固定費は上の「支払い方法ごと」に「固定」として表示
   }else{
     const v=K.budgetView(kb,kbf,kbb,ym);
     let g=sc('収入',yen(v.income),'inc')+sc('平準化コスト',yen(v.leveledTotal),'exp');
@@ -1262,7 +1278,7 @@ function renderSumFiltered(){
         +sc('予算 / 消化率',yen(budget)+' <span style="font-size:13px;font-weight:400;color:var(--t2)">('+Math.round(catExp/budget*100)+'%)</span>','',true);
       bars.innerHTML='<div class="slbl" style="margin-bottom:10px">予算進捗</div>'+catBars({[sumCat]:catExp},{[sumCat]:budget});
     }else{
-      sg.innerHTML=sc(esc(sumCat)+(cf?' 実支払い':' 合計'),yen(catExp),'exp',true);
+      sg.innerHTML=sc(esc(sumCat)+(cf?' 使った額（ポイント分を除く）':' 合計'),yen(catExp),'exp',true);
       bars.innerHTML='';
     }
   }
