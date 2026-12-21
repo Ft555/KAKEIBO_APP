@@ -204,6 +204,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .cdrow .cdn small{display:block;font-size:11px;font-weight:400;color:var(--t2)}
 .btn-move{background:none;border:1.5px solid var(--bd);color:var(--t2);border-radius:11px;padding:10px;font:600 13px/1 inherit;cursor:pointer;width:100%;margin-top:8px}
 .btn-move.armed{border-color:var(--acc);color:var(--acc)}
+.calcbar{display:none;align-items:center;gap:5px;margin:-4px 0 10px;flex-wrap:wrap}
+.calcbar.on{display:flex}
+.calcbar button{min-width:38px;padding:7px 0;border:1px solid var(--bd);border-radius:8px;background:var(--s2);color:var(--tx);font:600 15px/1 inherit;cursor:pointer;touch-action:manipulation}
+.calcbar .cres{margin-left:auto;font-size:13px;font-weight:700;color:var(--t2);white-space:nowrap}
+.calcbar .cres.ng{color:var(--exp);font-weight:500}
 </style>
 </head>
 <body>
@@ -231,7 +236,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div class="slbl" style="margin-bottom:8px">クイック入力を追加</div>
     <div class="fgrid">
       <input type="text" class="fi" id="q-label" placeholder="名前（例: 社食）" style="margin:0">
-      <input type="number" class="fi" id="q-amt" placeholder="金額" inputmode="numeric" style="margin:0">
+      <input type="text" class="fi calc" id="q-amt" placeholder="金額（式もOK）" inputmode="decimal" autocomplete="off" style="margin:0">
     </div>
     <div class="tyrow" id="qtyrow" style="margin-bottom:10px">
       <button class="tybtn on" data-t="expense">支出</button>
@@ -246,7 +251,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="tybtn on" data-t="expense">支出</button>
       <button class="tybtn" data-t="income">収入</button>
     </div>
-    <div class="amtbox"><span class="yen">¥</span><input type="number" id="ainput" placeholder="0" inputmode="numeric" min="1"></div>
+    <div class="amtbox"><span class="yen">¥</span><input type="text" class="calc" id="ainput" placeholder="0" inputmode="decimal" autocomplete="off"></div>
     <div class="slbl">カテゴリ</div>
     <div class="catgr" id="catgr"></div>
     <input type="text" class="fi" id="memo" placeholder="メモ（任意）" autocomplete="off">
@@ -256,7 +261,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="slbl">支払い方法</div>
       <div class="payrow" id="payrow"></div>
       <div class="ptrow">
-        <input type="number" class="fi" id="ptinput" placeholder="ポイント利用（任意）" inputmode="numeric" min="0">
+        <input type="text" class="fi calc" id="ptinput" placeholder="ポイント利用（任意）" inputmode="decimal" autocomplete="off">
         <button type="button" class="ptbtn" id="ptall">全額PT</button>
       </div>
       <label class="sptog"><input type="checkbox" id="sptog">まとめ払い・年払いとして按分する</label>
@@ -287,7 +292,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div class="slbl" style="margin-bottom:8px">固定費を追加</div>
     <div class="fgrid">
       <input type="text" class="fi" id="fx-name" placeholder="名称（家賃 など）" style="margin:0">
-      <input type="number" class="fi" id="fx-amt" placeholder="金額" inputmode="numeric" style="margin:0">
+      <input type="text" class="fi calc" id="fx-amt" placeholder="金額（式もOK）" inputmode="decimal" autocomplete="off" style="margin:0">
     </div>
     <div class="tyrow" id="fxcyrow" style="margin-bottom:10px">
       <button class="tybtn on" data-t="monthly">毎月</button>
@@ -312,8 +317,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div class="modal">
     <div class="modal-hdr"><h2>予算設定</h2><button id="modal-close" aria-label="閉じる">×</button></div>
     <div class="ed-sub">年間・積立</div>
-    <div class="bset-row"><div class="bset-lbl">✨ 特別費/年</div><input type="number" class="bset-in" id="b-annual" placeholder="未設定" inputmode="numeric"></div>
-    <div class="bset-row"><div class="bset-lbl">🏦 積立目標/月</div><input type="number" class="bset-in" id="b-save" placeholder="未設定" inputmode="numeric"></div>
+    <div class="bset-row"><div class="bset-lbl">✨ 特別費/年</div><input type="text" class="bset-in calc" id="b-annual" placeholder="未設定" inputmode="decimal" autocomplete="off"></div>
+    <div class="bset-row"><div class="bset-lbl">🏦 積立目標/月</div><input type="text" class="bset-in calc" id="b-save" placeholder="未設定" inputmode="decimal" autocomplete="off"></div>
     <div class="ed-sub" style="margin-top:12px">月の通常予算（特別費・固定費は含めない）</div>
     <div id="budget-inputs"></div>
     <button class="sbtn" id="save-budget" style="margin-top:6px">保存する</button>
@@ -328,14 +333,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <button class="tybtn" data-t="expense">支出</button>
       <button class="tybtn" data-t="income">収入</button>
     </div>
-    <div class="amtbox"><span class="yen">¥</span><input type="number" id="ed-amt" placeholder="0" inputmode="numeric" style="flex:1;font-size:26px;font-weight:700;border:none;background:transparent;color:var(--tx);font-family:inherit;outline:none;min-width:0"></div>
+    <div class="amtbox"><span class="yen">¥</span><input type="text" class="calc" id="ed-amt" placeholder="0" inputmode="decimal" autocomplete="off" style="flex:1;font-size:26px;font-weight:700;border:none;background:transparent;color:var(--tx);font-family:inherit;outline:none;min-width:0"></div>
     <div class="slbl">カテゴリ</div>
     <div class="catgr" id="ed-catgr"></div>
     <input type="text" class="fi" id="ed-memo" placeholder="メモ" autocomplete="off">
     <input type="date" class="fi" id="ed-date">
     <div id="ed-txextra">
       <div class="fgrid">
-        <div><div class="ed-sub">ポイント利用</div><input type="number" class="fi" id="ed-point" placeholder="0" inputmode="numeric" style="margin:0"></div>
+        <div><div class="ed-sub">ポイント利用</div><input type="text" class="fi calc" id="ed-point" placeholder="0" inputmode="decimal" autocomplete="off" style="margin:0"></div>
         <div><div class="ed-sub">按分（月数）</div><input type="number" class="fi" id="ed-spread" placeholder="1" min="1" inputmode="numeric" style="margin:0"></div>
       </div>
     </div>
@@ -404,6 +409,43 @@ function fdate(s){const[,m,d]=s.split('-');return`${+m}月${+d}日`}
 function today(){const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 function catIcon(c){return(ALL.find(([,n])=>n===c)||['📦'])[0]}
 const K=KakeiboCalc;
+/* 金額欄の計算式: 1200+340 や 3000/3 を入れると円単位で計算して保存する */
+function amtOf(x){const el=typeof x==='string'?document.getElementById(x):x;const v=K.evalAmount(el.value);return v>0?v:0}
+const calcBar=document.createElement('div');calcBar.className='calcbar';
+calcBar.innerHTML=['+','−','×','÷','(',')'].map(o=>`<button type="button" data-op="${o}">${o}</button>`).join('')+'<span class="cres"></span>';
+let calcIn=null;
+function calcPreview(){
+  const r=calcBar.querySelector('.cres');if(!calcIn){return}
+  const v=calcIn.value;
+  if(!K.isFormula(v)){r.textContent='';r.className='cres';return}
+  const n=K.evalAmount(v);
+  r.textContent=n==null?'式が正しくありません':'= '+yen(n);r.className='cres'+(n==null?' ng':'');
+}
+calcBar.addEventListener('pointerdown',e=>e.preventDefault());
+calcBar.addEventListener('mousedown',e=>e.preventDefault());
+calcBar.querySelectorAll('[data-op]').forEach(b=>b.addEventListener('click',()=>{
+  if(!calcIn)return;const op=b.dataset.op==='−'?'-':b.dataset.op;
+  const v=calcIn.value,a=calcIn.selectionStart??v.length,z=calcIn.selectionEnd??v.length;
+  calcIn.value=v.slice(0,a)+op+v.slice(z);calcIn.focus();calcIn.setSelectionRange(a+1,a+1);
+  calcIn.dispatchEvent(new Event('input',{bubbles:true}));
+}));
+document.addEventListener('focusin',e=>{
+  const el=e.target;if(!(el.matches&&el.matches('input.calc')))return;
+  calcIn=el;(el.closest('.amtbox,.fgrid,.ptrow,.bset-row')||el).insertAdjacentElement('afterend',calcBar);
+  calcBar.classList.add('on');calcPreview();
+});
+document.addEventListener('input',e=>{if(e.target===calcIn)calcPreview()});
+// タップで別の欄に移るとき、バーが消えて画面がずれ、タップ先を外さないよう指を離してから隠す
+let ptrDown=false;
+document.addEventListener('pointerdown',()=>ptrDown=true,true);
+document.addEventListener('pointerup',()=>{ptrDown=false;setTimeout(()=>{if(!calcIn)calcBar.classList.remove('on')},0)},true);
+document.addEventListener('pointercancel',()=>ptrDown=false,true);
+function hideCalcBar(){if(!ptrDown)calcBar.classList.remove('on')}
+document.addEventListener('focusout',e=>{
+  const el=e.target;if(el!==calcIn)return;
+  calcIn=null;hideCalcBar();
+  if(K.isFormula(el.value)){const n=K.evalAmount(el.value);if(n!=null){el.value=String(Math.max(0,n));el.dispatchEvent(new Event('input',{bubbles:true}))}}
+});
 const PAYS=K.PAYS,PAYL=K.PAY_LABEL;
 function curYM(){return`${vm.getFullYear()}-${String(vm.getMonth()+1).padStart(2,'0')}`}
 /* 支払い方法のボタン列。opts.none=true なら「指定なし」を出す */
@@ -507,7 +549,7 @@ document.getElementById('ptall').addEventListener('click',()=>setPtAll(!ptAll));
 document.getElementById('ainput').addEventListener('input',()=>{if(ptAll)document.getElementById('ptinput').value=document.getElementById('ainput').value;updSpHint()});
 document.getElementById('ptinput').addEventListener('input',()=>{if(ptAll){ptAll=false;document.getElementById('ptall').classList.remove('on')}});
 function updSpHint(){
-  const a=parseInt(document.getElementById('ainput').value)||0,n=parseInt(document.getElementById('spmonths').value)||0;
+  const a=amtOf('ainput'),n=parseInt(document.getElementById('spmonths').value)||0;
   document.getElementById('sphint').textContent=a&&n>1?`（月 ${yen(Math.floor(a/n))}）`:'';
 }
 document.getElementById('sptog').addEventListener('change',e=>{document.getElementById('spbox').classList.toggle('on',e.target.checked);updSpHint()});
@@ -518,14 +560,14 @@ function resetExtra(){
 }
 
 document.getElementById('add-btn').addEventListener('click',()=>{
-  const a=parseInt(document.getElementById('ainput').value)||0;
+  const a=amtOf('ainput');
   const m=document.getElementById('memo').value.trim();
   const d=document.getElementById('datein').value||today();
   if(!a){toast('金額を入力してください');return}
   if(!selcat){toast('カテゴリを選んでください');return}
   const rec={id:Date.now(),type:ctype,amount:a,category:selcat,memo:m,date:d};
   if(ctype==='expense'){
-    const pt=Math.max(0,parseInt(document.getElementById('ptinput').value)||0);
+    const pt=amtOf('ptinput');
     if(pt>a){toast('ポイントが金額を超えています');return}
     const sp=document.getElementById('sptog').checked?Math.max(1,parseInt(document.getElementById('spmonths').value)||1):1;
     if(pt)rec.point=pt;
@@ -568,7 +610,7 @@ function quickAdd(id){
 
 document.getElementById('save-quick').addEventListener('click',()=>{
   const label=document.getElementById('q-label').value.trim();
-  const amt=parseInt(document.getElementById('q-amt').value)||0;
+  const amt=amtOf('q-amt');
   if(!label||!amt){toast('名前と金額を入力してください');return}
   if(!qselcat){toast('カテゴリを選んでください');return}
   const nq={id:Date.now(),label,amount:amt,category:qselcat,type:qtype};if(qpay&&qtype==='expense'){nq.pay=qpay;if(qpay==='card'&&cardById(qcard))nq.card=qcard}
@@ -586,17 +628,17 @@ document.getElementById('budget-btn').addEventListener('click',()=>{
   document.getElementById('budget-inputs').innerHTML=EC.filter(([,n])=>n!==K.SPECIAL).map(([e,n])=>`
     <div class="bset-row">
       <div class="bset-lbl">${e} ${n}</div>
-      <input type="number" class="bset-in" data-cat="${n}" value="${budgets[n]||''}" placeholder="未設定" inputmode="numeric">
+      <input type="text" class="bset-in calc" data-cat="${n}" value="${budgets[n]||''}" placeholder="未設定" inputmode="decimal" autocomplete="off">
     </div>`).join('');
   document.getElementById('modal-bg').classList.add('on');
 });
 document.getElementById('modal-close').addEventListener('click',()=>document.getElementById('modal-bg').classList.remove('on'));
 document.getElementById('modal-bg').addEventListener('click',e=>{if(e.target.id==='modal-bg')document.getElementById('modal-bg').classList.remove('on')});
 document.getElementById('save-budget').addEventListener('click',()=>{
-  const m={};document.querySelectorAll('#budget-inputs .bset-in').forEach(inp=>{const v=parseInt(inp.value);if(v>0)m[inp.dataset.cat]=v});
+  const m={};document.querySelectorAll('#budget-inputs .bset-in').forEach(inp=>{const v=amtOf(inp);if(v>0)m[inp.dataset.cat]=v});
   const prev=ld('kb_b',{});const b=Object.assign({},prev&&prev.monthly?prev:{},{monthly:m,
-    annualSpecial:Math.max(0,parseInt(document.getElementById('b-annual').value)||0),
-    monthlySavingsTarget:Math.max(0,parseInt(document.getElementById('b-save').value)||0)});
+    annualSpecial:amtOf('b-annual'),
+    monthlySavingsTarget:amtOf('b-save')});
   sv('kb_b',b);document.getElementById('modal-bg').classList.remove('on');
   if(document.getElementById('pg-sum').classList.contains('on'))renderSum();
   toast('予算を保存しました ✓');
@@ -724,7 +766,7 @@ document.querySelectorAll('#ed-tyrow .tybtn').forEach(b=>b.addEventListener('cli
 document.getElementById('ed-close').addEventListener('click',closeEdit);
 document.getElementById('ed-bg').addEventListener('click',e=>{if(e.target.id==='ed-bg')closeEdit()});
 document.getElementById('ed-save').addEventListener('click',()=>{
-  const amt=parseInt(document.getElementById('ed-amt').value)||0;
+  const amt=amtOf('ed-amt');
   const memo=document.getElementById('ed-memo').value.trim();
   const date=document.getElementById('ed-date').value;
   if(!amt){toast('金額を入力してください');return}
@@ -739,7 +781,7 @@ document.getElementById('ed-save').addEventListener('click',()=>{
     if(!date){toast('日付を入力してください');return}
     it.type=edType;it.memo=memo;it.date=date;
     if(edType==='expense'){
-      const pt=Math.max(0,parseInt(document.getElementById('ed-point').value)||0);
+      const pt=amtOf('ed-point');
       if(pt>amt){toast('ポイントが金額を超えています');return}
       const sp=Math.max(1,parseInt(document.getElementById('ed-spread').value)||1);
       it.point=pt;it.spread=sp;it.pay=edPay;if(edPay==='card'&&cardById(edCard))it.card=edCard;else delete it.card;
@@ -1060,7 +1102,7 @@ function renderFxForm(){
 document.querySelectorAll('#fxcyrow .tybtn').forEach(b=>b.addEventListener('click',()=>{fxcycle=b.dataset.t;renderFxForm()}));
 document.getElementById('save-fx').addEventListener('click',()=>{
   const name=document.getElementById('fx-name').value.trim();
-  const amt=parseInt(document.getElementById('fx-amt').value)||0;
+  const amt=amtOf('fx-amt');
   if(!name||!amt){toast('名称と金額を入力してください');return}
   if(!fxselcat){toast('カテゴリを選んでください');return}
   const fx=ld('kb_f',[]);fx.push({id:Date.now(),name,amount:amt,category:fxselcat,cycle:fxcycle,
@@ -1073,7 +1115,16 @@ document.getElementById('save-fx').addEventListener('click',()=>{
 });
 function renderFixed(){
   const fx=ld('kb_f',[]);const el=document.getElementById('fx-list');
-  if(!fx.length){el.innerHTML='<div class="empty"><div class="ei">🔁</div><p>まだ固定費がありません</p></div>';return}
+  const t0=today().slice(0,7),sps=K.activeSpreads(ld('kb'),t0);
+  const spH=sps.length?`<div class="slbl" style="margin:16px 4px 8px">按分中のまとめ払い（${+t0.slice(5)}月分）</div>`
+    +sps.map(t=>`
+    <div class="fxi tap" data-eid="${t.id}">
+      <div class="fxicon">${catIcon(t.category)}</div>
+      <div class="fxinfo"><div class="fxname">${esc(t.memo||t.category)}<span class="tag sp">${t.k}/${t.spread}</span></div><div class="fxsub">${fdate(t.date)}に${yen(t.amount)}・残り${t.spread-t.k}ヶ月</div></div>
+      <div class="fxamt">${yen(t.share)}<span style="font-size:11px;color:var(--t2)">/月</span></div>
+    </div>`).join('')
+    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">按分の月額 ${yen(sps.reduce((s,t)=>s+t.share,0))}<div style="font-size:11px;font-weight:400;color:var(--t2)">記録は買った月に残したまま、ここにも表示しています</div></div>`:'';
+  if(!fx.length){el.innerHTML='<div class="empty"><div class="ei">🔁</div><p>まだ固定費がありません</p></div>'+spH;bindEdit(el);return}
   const total=fx.reduce((s,f)=>s+K.fixedLeveled(f),0);
   el.innerHTML=fx.map(f=>`
     <div class="fxi tap" data-fid="${f.id}">
@@ -1082,7 +1133,7 @@ function renderFixed(){
       <div class="fxamt">${yen(f.amount)}${K.normFixed(f).cycle==='yearly'?'<span style="font-size:11px;color:var(--t2)">/年</span>':''}</div>
       <button class="del-btn" data-id="${f.id}" aria-label="削除">✕</button>
     </div>`).join('')
-    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">月額合計 ${yen(total)}${fx.some(f=>K.normFixed(f).cycle==='yearly')?'<div style="font-size:11px;font-weight:400;color:var(--t2)">年払いは12で割った額で計算</div>':''}</div>`;
+    +`<div style="text-align:right;font-size:14px;font-weight:700;color:var(--exp);margin-top:4px;padding:0 4px">月額合計 ${yen(total)}${fx.some(f=>K.normFixed(f).cycle==='yearly')?'<div style="font-size:11px;font-weight:400;color:var(--t2)">年払いは12で割った額で計算</div>':''}</div>`+spH;
   el.querySelectorAll('.del-btn').forEach(b=>{
     b.addEventListener('click',e=>{e.stopPropagation();sv('kb_f',ld('kb_f',[]).filter(f=>f.id!==Number(b.dataset.id)));renderFixed();toast('削除しました')});
   });
