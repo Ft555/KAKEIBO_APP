@@ -151,3 +151,30 @@ test('カード未登録なら未指定の1枠だけ（従来どおり利用月�
   const st = C.cardStatements([tx({ amount: 100, pay: 'card' })], [], [], '2026-12');
   assert.equal(st.length, 1); assert.equal(st[0].total, 100);
 });
+
+test('支払い方法がポイントなら全額ポイント扱い', () => {
+  const t = C.normTx(tx({ amount: 3150, point: 0, pay: 'point' }));
+  assert.equal(t.point, 3150);
+  assert.equal(C.cashOut(tx({ amount: 3150, pay: 'point' })), 0);
+  const v = C.cfView([tx({ amount: 3150, pay: 'point', date: '2026-12-01' }), tx({ amount: 1000, point: 200, pay: 'cash', date: '2026-12-02' })], [], '2026-12');
+  assert.equal(v.byPay.point, 0);
+  assert.equal(v.points, 3350);
+  assert.equal(v.total, 800);
+  assert.equal(v.gross, 4150);
+});
+
+test('今月の引き落とし = 先月締めのカード請求 + カード以外の今月利用', () => {
+  const cards = [{ id: 1, name: 'A', closeDay: 15 }];
+  const kb = [
+    tx({ amount: 1000, pay: 'card', card: 1, date: '2026-11-10' }), // 11月締め → 12月引き落とし
+    tx({ amount: 2000, pay: 'card', card: 1, date: '2026-11-20' }), // 12月締め
+    tx({ amount: 500, pay: 'cash', date: '2026-12-03' }),
+    tx({ amount: 700, pay: 'card', card: 1, date: '2026-12-05' }), // 12月締め
+  ];
+  const kbf = [{ id: 9, name: 'ネット', amount: 300, pay: 'card', card: 1 }, { id: 8, name: '家賃', amount: 5000, pay: 'deduction' }];
+  const o = C.monthOutflow(kb, kbf, cards, '2026-12');
+  assert.equal(o.closeYM, '2026-11');
+  assert.equal(o.card, 1300);
+  assert.equal(o.nonCard, 5500);
+  assert.equal(o.total, 6800);
+});
