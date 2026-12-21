@@ -191,11 +191,58 @@
     return out;
   }
 
+  /* ---------- 金額欄の計算式（例: 1200+340、3000/3、(980+120)*2） ----------
+   * 全角数字・記号、× ÷ ＊ ／、桁区切りのカンマ、¥/円 を受け付ける。eval は使わない。
+   * 空欄・式が不正・0で割る場合は null。結果は円単位に四捨五入する。 */
+  function normExpr(str) {
+    return String(str == null ? '' : str).normalize('NFKC')
+      .replace(/[×xX＊]/g, '*').replace(/[÷／]/g, '/').replace(/[−ー―‐–—]/g, '-')
+      .replace(/[¥\\円\s,，、]/g, '');
+  }
+  function evalAmount(str) {
+    const s = normExpr(str);
+    if (!s) return null;
+    let i = 0;
+    const num = () => {
+      const m = /^\d+(?:\.\d*)?|^\.\d+/.exec(s.slice(i));
+      if (!m) throw 0;
+      i += m[0].length;
+      return Number(m[0]);
+    };
+    const factor = () => {
+      if (s[i] === '-') { i++; return -factor(); }
+      if (s[i] === '+') { i++; return factor(); }
+      if (s[i] === '(') { i++; const v = expr(); if (s[i] !== ')') throw 0; i++; return v; }
+      return num();
+    };
+    const term = () => {
+      let v = factor();
+      while (s[i] === '*' || s[i] === '/') {
+        const op = s[i++]; const r = factor();
+        if (op === '/' && r === 0) throw 0;
+        v = op === '*' ? v * r : v / r;
+      }
+      return v;
+    };
+    const expr = () => {
+      let v = term();
+      while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = term(); v = op === '+' ? v + r : v - r; }
+      return v;
+    };
+    try {
+      const v = expr();
+      if (i !== s.length || !Number.isFinite(v)) return null;
+      return Math.round(v);
+    } catch (e) { return null; }
+  }
+  // 数字だけの入力ではなく、計算式になっているか（結果のプレビュー表示に使う）
+  const isFormula = str => /\d\s*[-+*/()]|[()]|[-+*/]\s*\d/.test(normExpr(str).replace(/^[-+]/, ''));
+
   const api = {
     SPECIAL, PAYS, PAY_LABEL,
     normTx, normFixed, normBudget, hasBudget, BRANDS, normCard, cardPeriod, cardStatements,
     ymOf, addYM, diffYM, cashOut, spreadShare, fixedCF, fixedLeveled,
-    cfView, budgetView,
+    cfView, budgetView, evalAmount, isFormula,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KakeiboCalc = api;
