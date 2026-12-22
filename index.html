@@ -191,6 +191,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .pchip{flex-shrink:0;padding:7px 10px;border:1.5px solid var(--bd);border-radius:10px;background:var(--s2);font:inherit;font-size:12px;color:var(--tx);cursor:pointer;text-align:left}
 .pchip b{display:block;font-size:14px;margin-top:2px}
 .pchip.on{border-color:var(--acc);background:var(--acc);color:#fff}
+.dh-s .dh-pt{display:block;font-size:10px;font-weight:400;color:#d98a00;text-align:right}
+.mi-orig{display:block;font-size:10px;font-weight:400;color:var(--t2);text-decoration:line-through;text-align:right}
 .calc-line{line-height:1.7}
 .bulk{background:var(--s2);border-radius:10px;padding:8px;margin:8px 0}
 .note{font-size:11px;color:var(--t2);line-height:1.5;margin-top:6px}
@@ -694,22 +696,29 @@ document.getElementById('cd-save').addEventListener('click',()=>{
 
 /* ---------- 日ごとの明細 ---------- */
 const WD=['日','月','火','水','木','金','土'];
-function dayList(txs){
+// cf=true（請求・実払い表示）のときは、合計も各行もポイントで払った分を除いた額にする
+function dayList(txs,cf){
   if(!txs.length)return'';
   const g={};txs.forEach(t=>{(g[t.date]=g[t.date]||[]).push(t)});
-  let h='<div class="card" style="padding-top:8px"><div class="slbl" style="margin:2px 0 0">日ごとの明細</div>';
+  const ptOf=t=>t.type==='expense'?t.amount-K.cashOut(t):0;
+  let h='<div class="card" style="padding-top:8px"><div class="slbl" style="margin:2px 0 0">日ごとの明細'+(cf?'（ポイント分を除いた額）':'')+'</div>';
   Object.keys(g).sort().reverse().forEach(d=>{
     const[y,m,dd]=d.split('-').map(Number);const w=new Date(y,m-1,dd).getDay();
     const items=g[d].slice().sort((a,b)=>b.id-a.id);
-    const ex=items.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+    const exps=items.filter(t=>t.type==='expense');
+    const ex=exps.reduce((s,t)=>s+(cf?K.cashOut(t):t.amount),0);
+    const pt=cf?exps.reduce((s,t)=>s+ptOf(t),0):0;
     const inc=items.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
     h+='<div class="dh"><span class="dh-d">'+m+'/'+dd+'</span><span class="dh-w'+(w===6?' sat':w===0?' sun':'')+'">'+WD[w]+'</span>'
-      +'<span class="dh-s"><small>合計</small>'+(inc?'<span class="dh-i">+'+yen(inc)+'</span>　':'')+(ex?'－'+yen(ex):'')+'</span></div>';
+      +'<span class="dh-s"><small>合計</small>'+(inc?'<span class="dh-i">+'+yen(inc)+'</span>　':'')+(exps.length?'－'+yen(ex):'')
+      +(pt?'<small class="dh-pt">PT '+yen(pt)+' 除く</small>':'')+'</span></div>';
     items.forEach(t=>{
       const nm=t.memo||t.category;const cls=t.type==='income'?'inc':'exp';
+      const p=cf?ptOf(t):0;
       h+='<div class="mi-row in-day tap" data-eid="'+t.id+'"><div class="mi-icon">'+catIcon(t.category)+'</div>'
         +'<div class="mi-info"><span class="mi-name">'+esc(nm)+'</span><span class="mi-cat">'+(t.memo?esc(t.category):'')+txTags(t)+'</span></div>'
-        +'<div class="mi-amt '+cls+'">'+(t.type==='income'?'+':'－')+yen(t.amount)+'</div></div>';
+        +'<div class="mi-amt '+cls+'">'+(t.type==='income'?'+':'－')+yen(p?t.amount-p:t.amount)
+        +(p?'<small class="mi-orig">'+yen(t.amount)+'</small>':'')+'</div></div>';
     });
   });
   return h+'</div>';
@@ -1099,7 +1108,7 @@ function renderSum(){
       <div style="text-align:right;font-size:13px;font-weight:700;color:var(--exp);margin-top:4px">合計 ${yen(v.fixedTotal)}</div></div>`;
     wrap.innerHTML=h;bindEdit(wrap);
   }
-  const itemsEl=document.getElementById('month-items');itemsEl.innerHTML=dayList(txs);bindEdit(itemsEl);
+  const itemsEl=document.getElementById('month-items');itemsEl.innerHTML=dayList(txs,viewMode==='cf');bindEdit(itemsEl);
 }
 
 document.getElementById('show-fx-form').addEventListener('click',()=>{
@@ -1313,7 +1322,7 @@ function renderSumFiltered(){
   wrap.innerHTML=catFx.length?'<div class="card"><div class="slbl" style="margin-bottom:8px">'+(cf?'今月請求の固定費':'固定費（月割・予算外）')+'（'+esc(sumCat)+'）</div>'
       +catFx.map(f=>'<div class="brow"><div class="bcat">'+catIcon(f.category)+'</div><div class="bwrap" style="font-size:13px;color:var(--t2)">'+esc(f.name)+'</div><div class="bpct" style="color:var(--exp);font-size:12px;width:auto">'+yen(f.v)+'</div></div>').join('')
       +'<div style="text-align:right;font-size:13px;font-weight:700;color:var(--exp);margin-top:4px">合計 '+yen(fxT)+'</div></div>':'';
-  const itemsEl=document.getElementById('month-items');itemsEl.innerHTML=dayList(catTxs);bindEdit(itemsEl);
+  const itemsEl=document.getElementById('month-items');itemsEl.innerHTML=dayList(catTxs,cf);bindEdit(itemsEl);
 }
 renderMainCats();renderQuick();renderPay();updExpExtra();
 
